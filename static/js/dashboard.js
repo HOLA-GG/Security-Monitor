@@ -6,6 +6,7 @@ document.addEventListener('DOMContentLoaded', () => {
     let activeFilter = 'all';
     let searchQuery = '';
     let selectedHwId = null;
+    let connChart = null;
 
     function initMap() {
         const mapElement = document.getElementById('map');
@@ -284,9 +285,54 @@ document.addEventListener('DOMContentLoaded', () => {
         );
     }
 
+    function initChart() {
+        const ctx = document.getElementById('conn-chart');
+        if (!ctx) return;
+        connChart = new Chart(ctx, {
+            type: 'doughnut',
+            data: {
+                labels: ['WiFi', 'Ethernet', 'Móvil'],
+                datasets: [{
+                    data: [0, 0, 0],
+                    backgroundColor: ['#38bdf8', '#10b981', '#f59e0b'],
+                    borderColor: 'rgba(0,0,0,0)',
+                    borderWidth: 0,
+                    hoverOffset: 6
+                }]
+            },
+            options: {
+                responsive: false,
+                cutout: '72%',
+                plugins: { legend: { display: false }, tooltip: { callbacks: {
+                    label: ctx => ` ${ctx.label}: ${ctx.raw}`
+                }}},
+                animation: { duration: 400 }
+            }
+        });
+    }
+
+    function fetchStats() {
+        fetch(`/api/stats?account=${encodeURIComponent(accountName)}`)
+            .then(r => r.json())
+            .then(d => {
+                if (connChart) {
+                    connChart.data.datasets[0].data = [
+                        d.connections.wifi,
+                        d.connections.ethernet,
+                        d.connections.mobile
+                    ];
+                    connChart.update();
+                }
+            })
+            .catch(() => {});
+    }
+
     initMap();
+    initChart();
     fetchData(true);
+    fetchStats();
     setInterval(fetchData, 5000);
+    setInterval(fetchStats, 5000);
 
     const searchInput = document.getElementById('search-input');
     if (searchInput) {

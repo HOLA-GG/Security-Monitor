@@ -1,12 +1,12 @@
 from flask import Flask, render_template, request, jsonify, abort
 import sqlite3
 import json
-import base64
 from datetime import datetime
 from flask_limiter import Limiter
 from flask_limiter.util import get_remote_address
 from flask_talisman import Talisman
 import uuid
+from crypto_utils import verify_and_decrypt
 
 app = Flask(__name__)
 
@@ -137,19 +137,26 @@ def get_soldiers():
     return jsonify([dict(s) for s in soldiers])
 
 @app.route('/api/heartbeat', methods=['POST'])
-@limiter.limit("5 per minute") # Un soldado no debería reportar más de esto
+@limiter.limit("60 per minute")
 def heartbeat():
     try:
-        data = request.get_json()
-        if not data:
+        body = request.get_json()
+        if not body:
             abort(400)
 
-        # Validación estricta de campos requeridos
+        if 'Data' in body and 'Signature' in body:
+            decrypted = verify_and_decrypt(body)
+            if decrypted is None:
+                return jsonify({"status": "invalid_signature"}), 403
+            data = json.loads(decrypted)
+        else:
+            data = body
+
         required = ['HardwareFingerprint', 'Hostname', 'MacAddress']
         if not all(k in data for k in required):
             return jsonify({"status": "invalid_payload"}), 400
 
-        account_id = data.get('AccountId', 'DEFAULT_USER')[:50] # Limitar longitud
+        account_id = data.get('AccountId', 'DEFAULT_USER')[:50]
         hw_id = data.get('HardwareFingerprint', 'UNKNOWN')[:100]
         hostname = data.get('Hostname', 'Unknown')[:100]
         mac = data.get('MacAddress', 'Unknown')[:30]
@@ -164,16 +171,34 @@ def heartbeat():
 
         conn = sqlite3.connect(DB_NAME)
         c = conn.cursor()
-        c.execute('''INSERT OR REPLACE INTO soldiers 
-                     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)''',
+        c.execute('INSERT OR REPLACE INTO soldiers VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
                   (hw_id, account_id, hostname, mac, local_ip, conn_type, ssid, lat, lon, is_alarm, reason, last_seen))
         conn.commit()
         conn.close()
 
         return jsonify({"status": "secure_received", "t": last_seen}), 200
     except Exception:
-        # No revelamos detalles del error al atacante
         return jsonify({"status": "internal_security_error"}), 500
+
+@app.route('/api/stats')
+@limiter.limit("30 per minute")
+def get_stats():
+    account = request.args.get('account', 'DEFAULT_USER')
+    account = ''.join(e for e in account if e.isalnum() or e in ['_', '-'])
+    conn = sqlite3.connect(DB_NAME)
+    c = conn.cursor()
+    total = c.execute("SELECT COUNT(*) FROM soldiers WHERE account_id=?", (account,)).fetchone()[0]
+    alarms = c.execute("SELECT COUNT(*) FROM soldiers WHERE account_id=? AND is_alarm=1", (account,)).fetchone()[0]
+    wifi = c.execute("SELECT COUNT(*) FROM soldiers WHERE account_id=? AND connection_type='WiFi'", (account,)).fetchone()[0]
+    ethernet = c.execute("SELECT COUNT(*) FROM soldiers WHERE account_id=? AND connection_type='Ethernet'", (account,)).fetchone()[0]
+    mobile = total - wifi - ethernet
+    conn.close()
+    return jsonify({
+        "total": total,
+        "safe": total - alarms,
+        "alarms": alarms,
+        "connections": {"wifi": wifi, "ethernet": ethernet, "mobile": max(mobile, 0)}
+    })
 
 if __name__ == '__main__':
     # Usar puerto 443 en prod con SSL

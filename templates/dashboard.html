@@ -8,6 +8,7 @@
     <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
     <link rel="stylesheet" href="/static/css/style.css">
     <link rel="stylesheet" href="/static/css/dashboard.css">
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
 </head>
 <body>
     <nav class="dashboard-nav">
@@ -42,6 +43,10 @@
             <div class="metric-card glass-panel time-status">
                 <div class="metric-label">Última Actualización</div>
                 <div class="metric-value" id="kpi-time" style="font-size: 1.5rem; margin-top: 0.5rem;">00:00:00</div>
+            </div>
+            <div class="metric-card glass-panel chart-card">
+                <div class="metric-label">Tipo de Conexión</div>
+                <canvas id="conn-chart" width="120" height="120"></canvas>
             </div>
         </div>
 
