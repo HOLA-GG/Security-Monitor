@@ -134,10 +134,34 @@ public class AgentWorker : BackgroundService
                     payload.LocalIp, currentSsid, isAuthorizedNet);
 
                 // Intentar enviar directamente (sin guardar en DB primero para simplificar)
-                var sent = await _heartbeatService.SendHeartbeatAsync(payload);
-                if (sent)
+                var responseConfig = await _heartbeatService.SendHeartbeatAsync(payload);
+                if (responseConfig != null)
                 {
                     _logger.LogInformation("Heartbeat enviado correctamente al Comandante.");
+                    
+                    // Actualizar configuración centralizada si el Comandante envió valores válidos
+                    if (responseConfig.BaseLatitude != 0 || responseConfig.BaseLongitude != 0)
+                    {
+                        if (authorizedNetwork != responseConfig.AuthorizedNetwork && !string.IsNullOrEmpty(responseConfig.AuthorizedNetwork))
+                        {
+                            _logger.LogInformation("Actualizando SSID Autorizado centralizado de '{Old}' a '{New}'", 
+                                authorizedNetwork, responseConfig.AuthorizedNetwork);
+                            authorizedNetwork = responseConfig.AuthorizedNetwork;
+                        }
+                        if (originLat != responseConfig.BaseLatitude || originLon != responseConfig.BaseLongitude)
+                        {
+                            _logger.LogInformation("Actualizando Coordenadas de Geocerca centralizadas de ({OldLat},{OldLon}) a ({NewLat},{NewLon})", 
+                                originLat, originLon, responseConfig.BaseLatitude, responseConfig.BaseLongitude);
+                            originLat = responseConfig.BaseLatitude;
+                            originLon = responseConfig.BaseLongitude;
+                        }
+                        if (radiusMeters != responseConfig.AllowedRadiusMeters && responseConfig.AllowedRadiusMeters > 0)
+                        {
+                            _logger.LogInformation("Actualizando Radio Permitido centralizado de {Old}m a {New}m", 
+                                radiusMeters, responseConfig.AllowedRadiusMeters);
+                            radiusMeters = responseConfig.AllowedRadiusMeters;
+                        }
+                    }
                 }
                 else
                 {
@@ -149,8 +173,8 @@ public class AgentWorker : BackgroundService
                     var pendings = _localStorage.GetPendingAlerts();
                     foreach (var pending in pendings)
                     {
-                        var retrySent = await _heartbeatService.SendHeartbeatAsync(pending.Payload);
-                        if (retrySent)
+                        var retryResponse = await _heartbeatService.SendHeartbeatAsync(pending.Payload);
+                        if (retryResponse != null)
                         {
                             _localStorage.MarkAsSent(pending.Id);
                             _logger.LogInformation("Heartbeat pendiente enviado. ID={Id}", pending.Id);

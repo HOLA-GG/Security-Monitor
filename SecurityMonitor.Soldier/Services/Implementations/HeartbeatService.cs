@@ -20,7 +20,7 @@ public class HeartbeatService : IHeartbeatService
         _logger = logger;
     }
 
-    public async Task<bool> SendHeartbeatAsync(HeartbeatPayload payload)
+    public async Task<HeartbeatResponse?> SendHeartbeatAsync(HeartbeatPayload payload)
     {
         // 1. Intentar con URL descubierta automáticamente via UDP broadcast
         var discoveredUrl = CommanderDiscoveryService.DiscoveredCommanderUrl;
@@ -67,46 +67,56 @@ public class HeartbeatService : IHeartbeatService
         // Intentar primero con URL descubierta
         if (discoveredUrl != null)
         {
-            var sent = await TrySend(targetBaseUrl, endpointUrl, securePayload);
-            if (sent) return true;
+            var res = await TrySend(targetBaseUrl, endpointUrl, securePayload);
+            if (res != null) return res;
 
             _logger.LogWarning("Falló URL descubierta, intentando con appsettings...");
         }
 
         // Fallback a configuración manual (puede tener múltiples URLs separadas por coma)
-        if (configUrl == "AUTO_DISCOVERY" || string.IsNullOrWhiteSpace(configUrl)) return false;
+        if (configUrl == "AUTO_DISCOVERY" || string.IsNullOrWhiteSpace(configUrl)) return null;
 
         var urls = configUrl.Split(',', StringSplitOptions.RemoveEmptyEntries);
-        bool anySuccess = false;
         
         foreach (var u in urls)
         {
             var cleanUrl = ExtractBaseUrl(u.Trim());
-            var success = await TrySend(cleanUrl, endpointUrl, securePayload);
-            if (success) anySuccess = true;
+            var res = await TrySend(cleanUrl, endpointUrl, securePayload);
+            if (res != null) return res;
         }
         
-        return anySuccess;
+        return null;
     }
 
-    private async Task<bool> TrySend(string baseUrl, string path, SecurePayload securePayload)
+    private async Task<HeartbeatResponse?> TrySend(string baseUrl, string path, SecurePayload securePayload)
     {
         try
         {
-            using var httpClient = new HttpClient
-            {
-                BaseAddress = new Uri(baseUrl),
-                Timeout = TimeSpan.FromSeconds(10)
-            };
-            var response = await httpClient.PostAsJsonAsync(path, securePayload);
+            var httpClient = _httpClientFactory.CreateClient("HeartbeatClient");
+            var fullUrl = $"{baseUrl.TrimEnd('/')}/{path.TrimStart('/')}";
+            var response = await httpClient.PostAsJsonAsync(fullUrl, securePayload);
             _logger.LogInformation("Respuesta del Comandante: HTTP {Status} (Packet Encrypted & Signed)", (int)response.StatusCode);
-            return response.IsSuccessStatusCode;
+            
+            if (response.IsSuccessStatusCode)
+            {
+                try
+                {
+                    var options = new JsonSerializerOptions { PropertyNameCaseInsensitive = true };
+                    var resDto = await response.Content.ReadFromJsonAsync<HeartbeatResponse>(options);
+                    return resDto ?? new HeartbeatResponse();
+                }
+                catch
+                {
+                    // Si no hay contenido o falla el parseo, pero fue 2xx, retornamos un objeto vacío
+                    return new HeartbeatResponse();
+                }
+            }
         }
         catch (Exception ex)
         {
             _logger.LogWarning("Error conectando a {Url}: {Error}", baseUrl, ex.Message);
-            return false;
         }
+        return null;
     }
 
     private static string ExtractBaseUrl(string fullUrl)

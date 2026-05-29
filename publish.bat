@@ -12,7 +12,7 @@ mkdir Publish\SoldierConfig
 mkdir Publish\Commander
 
 echo [2/4] Publicando Soldier Service (Independiente)...
-dotnet publish SecurityMonitor.Soldier\SecurityMonitor.Soldier.csproj -c Release -o Publish\SoldierService -p:PublishSingleFile=true -p:PublishTrimmed=true
+dotnet publish SecurityMonitor.Soldier\SecurityMonitor.Soldier.csproj -c Release -o Publish\SoldierService -p:PublishSingleFile=true -p:PublishTrimmed=false
 
 echo [3/4] Publicando Soldier Config Tool (Independiente + Carpeta Completa)...
 dotnet publish SecurityMonitor.Soldier.Config\SecurityMonitor.Soldier.Config.csproj -c Release -o Publish\SoldierConfig -p:PublishSingleFile=false

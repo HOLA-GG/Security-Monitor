@@ -14,6 +14,7 @@ namespace SecurityMonitor.Soldier.Config
     {
         private string _configPath = string.Empty;
         private DispatcherTimer _statusTimer;
+        private bool _isShuttingDown = false;
 
         public MainWindow()
         {
@@ -104,6 +105,26 @@ namespace SecurityMonitor.Soldier.Config
                         var rawSsid = ssidProp.GetString() ?? "";
                         txtAuthorizedSsid.Text = CryptoService.Decrypt(rawSsid);
                     }
+
+                    if (agentSettings.TryGetProperty("OriginLatitude", out var latProp))
+                    {
+                        string rawLat = "";
+                        if (latProp.ValueKind == JsonValueKind.Number)
+                            rawLat = latProp.GetDouble().ToString(System.Globalization.CultureInfo.InvariantCulture);
+                        else
+                            rawLat = latProp.GetString() ?? "";
+                        txtLatitude.Text = CryptoService.Decrypt(rawLat);
+                    }
+
+                    if (agentSettings.TryGetProperty("OriginLongitude", out var lonProp))
+                    {
+                        string rawLon = "";
+                        if (lonProp.ValueKind == JsonValueKind.Number)
+                            rawLon = lonProp.GetDouble().ToString(System.Globalization.CultureInfo.InvariantCulture);
+                        else
+                            rawLon = lonProp.GetString() ?? "";
+                        txtLongitude.Text = CryptoService.Decrypt(rawLon);
+                    }
                 }
             }
             catch (UnauthorizedAccessException)
@@ -148,6 +169,10 @@ namespace SecurityMonitor.Soldier.Config
                                     writer.WriteString("HeartbeatEndpointUrl", CryptoService.Encrypt(txtCommanderUrl.Text));
                                 else if (innerProp.Name == "AuthorizedNetwork")
                                     writer.WriteString("AuthorizedNetwork", CryptoService.Encrypt(txtAuthorizedSsid.Text));
+                                else if (innerProp.Name == "OriginLatitude")
+                                    writer.WriteString("OriginLatitude", CryptoService.Encrypt(txtLatitude.Text));
+                                else if (innerProp.Name == "OriginLongitude")
+                                    writer.WriteString("OriginLongitude", CryptoService.Encrypt(txtLongitude.Text));
                                 else
                                     innerProp.WriteTo(writer);
                             }
@@ -190,6 +215,7 @@ namespace SecurityMonitor.Soldier.Config
 
         private void ExitApp_Click(object sender, RoutedEventArgs e)
         {
+            _isShuttingDown = true;
             Application.Current.Shutdown();
         }
 
@@ -203,9 +229,99 @@ namespace SecurityMonitor.Soldier.Config
 
         private void MainWindow_Closing(object? sender, System.ComponentModel.CancelEventArgs e)
         {
-            // Ocultar en lugar de cerrar
-            e.Cancel = true;
-            this.Hide();
+            if (!_isShuttingDown)
+            {
+                // Ocultar en lugar de cerrar
+                e.Cancel = true;
+                this.Hide();
+            }
+        }
+
+        private void notifyIcon_TrayMouseDoubleClick(object sender, RoutedEventArgs e)
+        {
+            OpenConfig_Click(sender, e);
+        }
+
+        private async void DetectGps_Click(object sender, RoutedEventArgs e)
+        {
+            var result = MessageBox.Show(
+                "¿Permite a Security Monitor acceder a la ubicación GPS de este dispositivo para establecer la zona segura?",
+                "Consentimiento de Ubicación",
+                MessageBoxButton.YesNo,
+                MessageBoxImage.Question);
+
+            if (result != MessageBoxResult.Yes)
+            {
+                return;
+            }
+
+            try
+            {
+                this.Cursor = System.Windows.Input.Cursors.Wait;
+                double lat = 0;
+                double lon = 0;
+                bool success = false;
+
+                // Intentar geolocalización nativa de Windows
+                try
+                {
+                    var geolocator = new Windows.Devices.Geolocation.Geolocator { DesiredAccuracyInMeters = 50 };
+                    var position = await geolocator.GetGeopositionAsync(maximumAge: TimeSpan.FromMinutes(5), timeout: TimeSpan.FromSeconds(5));
+                    lat = position.Coordinate.Point.Position.Latitude;
+                    lon = position.Coordinate.Point.Position.Longitude;
+                    success = (lat != 0 || lon != 0);
+                }
+                catch (Exception ex)
+                {
+                    Debug.WriteLine($"Error GPS nativo: {ex.Message}");
+                }
+
+                // Fallback a IP geolocation
+                if (!success)
+                {
+                    try
+                    {
+                        using var client = new System.Net.Http.HttpClient();
+                        client.DefaultRequestHeaders.UserAgent.ParseAdd("SecurityMonitor/1.0");
+                        var response = await client.GetStringAsync("https://ipwhois.app/json/");
+                        using var doc = JsonDocument.Parse(response);
+                        var root = doc.RootElement;
+                        if (root.TryGetProperty("success", out var successProp) && successProp.GetBoolean())
+                        {
+                            var latStr = root.GetProperty("latitude").GetString();
+                            var lonStr = root.GetProperty("longitude").GetString();
+                            double.TryParse(latStr, System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out lat);
+                            double.TryParse(lonStr, System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out lon);
+                            success = (lat != 0 || lon != 0);
+                        }
+                    }
+                    catch (Exception ex)
+                    {
+                        Debug.WriteLine($"Error IP: {ex.Message}");
+                    }
+                }
+
+                if (success)
+                {
+                    txtLatitude.Text = lat.ToString(System.Globalization.CultureInfo.InvariantCulture);
+                    txtLongitude.Text = lon.ToString(System.Globalization.CultureInfo.InvariantCulture);
+                    MessageBox.Show($"Ubicación detectada exitosamente:\nLatitud: {lat}\nLongitud: {lon}", 
+                        "Ubicación Detectada", MessageBoxButton.OK, MessageBoxImage.Information);
+                }
+                else
+                {
+                    MessageBox.Show("No se pudo detectar la ubicación actual. Ingrese las coordenadas manualmente o verifique su conexión a Internet.", 
+                        "Detección Fallida", MessageBoxButton.OK, MessageBoxImage.Warning);
+                }
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show($"Error general de detección:\n{ex.Message}", "Error", MessageBoxButton.OK, MessageBoxImage.Error);
+            }
+            finally
+            {
+                this.Cursor = System.Windows.Input.Cursors.Arrow;
+            }
         }
 
         private void RestartService()

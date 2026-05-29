@@ -20,6 +20,72 @@ namespace SecurityMonitor.Commander.Desktop.Server
         public double AllowedRadius { get; set; } = 500;
         public bool MuteAlerts { get; set; } = false;
 
+        public CommanderServerHost()
+        {
+            LoadSettings();
+        }
+
+        public class CommanderSettings
+        {
+            public string AuthorizedSsid { get; set; } = "FUS-ADMIN";
+            public double BaseLatitude { get; set; } = 4.60971;
+            public double BaseLongitude { get; set; } = -74.08175;
+            public double AllowedRadius { get; set; } = 500;
+            public bool MuteAlerts { get; set; } = false;
+        }
+
+        private static string GetSettingsPath()
+        {
+            var appData = System.Environment.GetFolderPath(System.Environment.SpecialFolder.LocalApplicationData);
+            var dir = System.IO.Path.Combine(appData, "SecurityMonitorCommander");
+            if (!System.IO.Directory.Exists(dir))
+            {
+                System.IO.Directory.CreateDirectory(dir);
+            }
+            return System.IO.Path.Combine(dir, "settings.json");
+        }
+
+        public void LoadSettings()
+        {
+            try
+            {
+                var path = GetSettingsPath();
+                if (System.IO.File.Exists(path))
+                {
+                    var json = System.IO.File.ReadAllText(path);
+                    var settings = System.Text.Json.JsonSerializer.Deserialize<CommanderSettings>(json);
+                    if (settings != null)
+                    {
+                        AuthorizedSsid = settings.AuthorizedSsid;
+                        BaseLatitude = settings.BaseLatitude;
+                        BaseLongitude = settings.BaseLongitude;
+                        AllowedRadius = settings.AllowedRadius;
+                        MuteAlerts = settings.MuteAlerts;
+                    }
+                }
+            }
+            catch { }
+        }
+
+        public void SaveSettings()
+        {
+            try
+            {
+                var path = GetSettingsPath();
+                var settings = new CommanderSettings
+                {
+                    AuthorizedSsid = AuthorizedSsid,
+                    BaseLatitude = BaseLatitude,
+                    BaseLongitude = BaseLongitude,
+                    AllowedRadius = AllowedRadius,
+                    MuteAlerts = MuteAlerts
+                };
+                var json = System.Text.Json.JsonSerializer.Serialize(settings, new System.Text.Json.JsonSerializerOptions { WriteIndented = true });
+                System.IO.File.WriteAllText(path, json);
+            }
+            catch { }
+        }
+
         public async Task StartAsync(CancellationToken cancellationToken = default)
         {
             var builder = WebApplication.CreateBuilder();
@@ -29,6 +95,7 @@ namespace SecurityMonitor.Commander.Desktop.Server
 
             // Add services to the container.
             builder.Services.AddControllers();
+            builder.Services.AddSingleton(this); // Registrar el host para poder inyectarlo
             builder.Services.AddSingleton<SoldierRegistryService>();
             builder.Services.AddHostedService<BroadcastService>();
 
@@ -36,107 +103,358 @@ namespace SecurityMonitor.Commander.Desktop.Server
 
             app.MapControllers();
 
-            // Re-usar la lógica del Dashboard que estaba en Program.cs
+            // Endpoint API para retornar soldados como JSON
+            app.MapGet("/api/soldiers", (SoldierRegistryService registry) =>
+            {
+                return Results.Json(registry.GetAllSoldiers());
+            });
+
+            // Endpoint HTML para el Dashboard Premium con Leaflet/OpenStreetMap
             app.MapGet("/", (SoldierRegistryService registry) =>
             {
-                var soldiers = registry.GetAllSoldiers();
-                var authorizedNet = AuthorizedSsid; 
-                
                 var sb = new StringBuilder();
-                sb.AppendLine("<!DOCTYPE html><html lang='es'><head><meta charset='UTF-8'><title>Comandante - Monitor de Seguridad</title>");
-                sb.AppendLine("<meta http-equiv=\"refresh\" content=\"5\">");
-                sb.AppendLine("<link rel='stylesheet' href='https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css'>");
-                sb.AppendLine("<style>");
-                sb.AppendLine("  :root { --bg: #0f172a; --card-bg: #1e293b; --primary: #38bdf8; --success: #22c55e; --danger: #ef4444; --warning: #f59e0b; --offline: #64748b; --text: #f8fafc; }");
-                sb.AppendLine("  body { font-family: 'Inter', 'Segoe UI', sans-serif; background-color: var(--bg); margin: 0; padding: 20px; color: var(--text); }");
-                sb.AppendLine("  header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 30px; border-bottom: 1px solid #334155; padding-bottom: 20px; }");
-                sb.AppendLine("  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 24px; }");
-                sb.AppendLine("  .card { background: var(--card-bg); border-radius: 16px; padding: 24px; box-shadow: 0 10px 15px -3px rgba(0,0,0,0.1); transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1); text-align: left; border: 1px solid #334155; position: relative; overflow: hidden; }");
-                sb.AppendLine("  .card::before { content: ''; position: absolute; top: 0; left: 0; width: 4px; height: 100%; background: var(--offline); }");
-                sb.AppendLine("  .card:hover { transform: translateY(-4px); box-shadow: 0 20px 25px -5px rgba(0,0,0,0.2); border-color: var(--primary); }");
-                sb.AppendLine("  .card.online::before { background: var(--success); }");
-                sb.AppendLine("  .card.alert::before { background: var(--danger); }");
-                sb.AppendLine("  .card.warning::before { background: var(--warning); }");
-                sb.AppendLine("  .card.alert { animation: pulse-border 2s infinite; }");
-                sb.AppendLine("  @keyframes pulse-border { 0% { border-color: #334155; } 50% { border-color: var(--danger); } 100% { border-color: #334155; } }");
-                sb.AppendLine("  .card-header { display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 20px; }");
-                sb.AppendLine("  .icon-box { width: 48px; height: 48px; border-radius: 12px; display: flex; align-items: center; justify-content: center; font-size: 24px; background: #334155; }");
-                sb.AppendLine("  .machine-info { flex-grow: 1; margin-left: 16px; }");
-                sb.AppendLine("  .machine-name { font-weight: 700; font-size: 1.2em; display: block; color: var(--text); }");
-                sb.AppendLine("  .user-name { color: #94a3b8; font-size: 0.9em; }");
-                sb.AppendLine("  .status-badge { display: inline-block; padding: 4px 12px; border-radius: 9999px; font-size: 0.75em; text-transform: uppercase; font-weight: 700; margin-top: 8px; }");
-                sb.AppendLine("  .card.online .status-badge { background: rgba(34, 197, 94, 0.1); color: var(--success); }");
-                sb.AppendLine("  .card.alert .status-badge { background: rgba(239, 68, 68, 0.1); color: var(--danger); }");
-                sb.AppendLine("  .card.warning .status-badge { background: rgba(245, 158, 11, 0.1); color: var(--warning); }");
-                sb.AppendLine("  .card.offline .status-badge { background: rgba(100, 116, 139, 0.1); color: var(--offline); }");
-                sb.AppendLine("  .details { font-size: 0.85em; margin-top: 20px; color: #cbd5e1; }");
-                sb.AppendLine("  .detail-item { display: flex; align-items: center; margin-bottom: 10px; }");
-                sb.AppendLine("  .detail-item i { width: 20px; color: var(--primary); margin-right: 10px; }");
-                sb.AppendLine("  .location-link { color: var(--primary); text-decoration: none; font-weight: 600; }");
-                sb.AppendLine("  .location-link:hover { text-decoration: underline; }");
-                sb.AppendLine("  .net-tag { font-size: 0.7em; padding: 2px 6px; border-radius: 4px; background: #475569; margin-left: 8px; vertical-align: middle; }");
-                sb.AppendLine("</style>");
-                sb.AppendLine("</head><body>");
-                sb.AppendLine("<header>");
-                sb.AppendLine($"<div><span style='background:#1e293b; padding:10px 20px; border-radius:12px; border:1px solid #334155;'><i class='fas fa-network-wired'></i> Red: <strong style='color:var(--success)'>{authorizedNet}</strong> | <i class='fas fa-microchip'></i> Agentes: <strong>{soldiers.Count}</strong></span></div></header>");
-                
-                sb.AppendLine("<div class='grid'>");
-                
-                foreach (var s in soldiers)
-                {
-                    var timeSinceLastSeen = System.DateTime.UtcNow - s.LastSeen.ToUniversalTime();
-                    bool isCriticalOffline = timeSinceLastSeen.TotalMinutes >= 30;
-                    bool isOffline = timeSinceLastSeen.TotalMinutes >= 5 && !isCriticalOffline;
-                    bool hasAlert = !s.IsOnAuthorizedNetwork || isCriticalOffline;
-                    
-                    string statusClass = hasAlert ? "alert" : (isOffline ? "warning" : "online");
-                    string statusText = hasAlert ? (isCriticalOffline ? "ALERTA: PERDIDO" : "ALERTA DE RED") : (isOffline ? "Apagado / Sin Red" : "Protegido");
-                    string iconColor = hasAlert ? "var(--danger)" : (isOffline ? "var(--warning)" : "var(--success)");
-                    
-                    string deviceIcon = s.ConnectionType == "WiFi" ? "fa-laptop" : "fa-desktop";
-                    string netIcon = s.ConnectionType == "WiFi" ? "fa-wifi" : "fa-ethernet";
-                    string netLabel = s.ConnectionType == "WiFi" ? s.CurrentNetworkSsid : "Cable Ethernet";
-                    if (string.IsNullOrEmpty(netLabel) || netLabel == "N/A") netLabel = "Desconocida";
-
-                    sb.AppendLine($"<div class='card {statusClass}'>");
-                    sb.AppendLine("  <div class='card-header'>");
-                    sb.AppendLine($"    <div class='icon-box' style='color: {iconColor}'><i class='fas {deviceIcon}'></i></div>");
-                    sb.AppendLine("    <div class='machine-info'>");
-                    sb.AppendLine($"      <span class='machine-name'>{s.MachineName} <span class='net-tag'>{s.ConnectionType}</span></span>");
-                    sb.AppendLine($"      <span class='user-name'><i class='fas fa-user'></i> {s.UserName}</span><br>");
-                    sb.AppendLine($"      <span class='status-badge'>{statusText}</span>");
-                    sb.AppendLine("    </div>");
-                    sb.AppendLine("  </div>");
-                    
-                    sb.AppendLine("  <div class='details'>");
-                    sb.AppendLine($"    <div class='detail-item'><i class='fas fa-plug'></i> IP: {s.IpAddress}</div>");
-                    sb.AppendLine($"    <div class='detail-item'><i class='fas {netIcon}'></i> Red: {netLabel}</div>");
-                    
-                    if (s.Latitude != 0 || s.Longitude != 0)
-                    {
-                        var mapUrl = $"https://www.openstreetmap.org/?mlat={s.Latitude}&mlon={s.Longitude}#map=16/{s.Latitude}/{s.Longitude}";
-                        sb.AppendLine($"    <div class='detail-item'><i class='fas fa-location-dot'></i> <a href='{mapUrl}' target='_blank' class='location-link'>Ver en Mapa</a></div>");
-                    }
-                    else
-                    {
-                        sb.AppendLine("    <div class='detail-item'><i class='fas fa-location-dot'></i> Ubicación no disponible</div>");
-                    }
-
-                    string timeText = timeSinceLastSeen.TotalSeconds < 60 ? "ahora mismo" : $"hace {(int)timeSinceLastSeen.TotalMinutes}m";
-                    sb.AppendLine($"    <div class='detail-item' style='margin-top:15px; color:#64748b; font-size:0.8em;'><i class='fas fa-clock'></i> Último pulso: {timeText}</div>");
-                    sb.AppendLine("  </div>");
-                    sb.AppendLine("</div>");
-                }
-                
-                if (soldiers.Count == 0)
-                {
-                    sb.AppendLine("<div style='grid-column: 1/-1; text-align: center; padding: 50px;'>");
-                    sb.AppendLine("  <i class='fas fa-info-circle' style='font-size: 3em; color: #ccc;'></i>");
-                    sb.AppendLine("  <p style='color: #999; margin-top: 10px;'>Esperando conexión de soldados...</p>");
-                    sb.AppendLine("</div>");
-                }
-
-                sb.AppendLine("</div></body></html>");
+                sb.AppendLine("<!DOCTYPE html>");
+                sb.AppendLine("<html lang='es'>");
+                sb.AppendLine("<head>");
+                sb.AppendLine("  <meta charset='UTF-8'>");
+                sb.AppendLine("  <title>Comandante - Monitor de Seguridad</title>");
+                sb.AppendLine("  <link rel='stylesheet' href='https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css'>");
+                sb.AppendLine("  <link rel='stylesheet' href='https://unpkg.com/leaflet@1.9.4/dist/leaflet.css' />");
+                sb.AppendLine("  <style>");
+                sb.AppendLine("    :root {");
+                sb.AppendLine("      --bg: #0f172a;");
+                sb.AppendLine("      --card-bg: #1e293b;");
+                sb.AppendLine("      --primary: #38bdf8;");
+                sb.AppendLine("      --success: #22c55e;");
+                sb.AppendLine("      --danger: #ef4444;");
+                sb.AppendLine("      --warning: #f59e0b;");
+                sb.AppendLine("      --offline: #64748b;");
+                sb.AppendLine("      --text: #f8fafc;");
+                sb.AppendLine("      --border: #334155;");
+                sb.AppendLine("    }");
+                sb.AppendLine("    * { box-sizing: border-box; margin: 0; padding: 0; }");
+                sb.AppendLine("    body {");
+                sb.AppendLine("      font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;");
+                sb.AppendLine("      background-color: var(--bg);");
+                sb.AppendLine("      color: var(--text);");
+                sb.AppendLine("      height: 100vh;");
+                sb.AppendLine("      display: flex;");
+                sb.AppendLine("      flex-direction: column;");
+                sb.AppendLine("      overflow: hidden;");
+                sb.AppendLine("    }");
+                sb.AppendLine("    header {");
+                sb.AppendLine("      display: flex;");
+                sb.AppendLine("      justify-content: space-between;");
+                sb.AppendLine("      align-items: center;");
+                sb.AppendLine("      padding: 15px 30px;");
+                sb.AppendLine("      background: #111827;");
+                sb.AppendLine("      border-bottom: 1px solid var(--border);");
+                sb.AppendLine("      height: 70px;");
+                sb.AppendLine("    }");
+                sb.AppendLine("    .header-logo { font-size: 1.4em; font-weight: 800; letter-spacing: 0.5px; color: var(--primary); }");
+                sb.AppendLine("    .header-logo span { color: var(--text); font-weight: 300; }");
+                sb.AppendLine("    .header-info { display: flex; gap: 20px; align-items: center; }");
+                sb.AppendLine("    .badge-info {");
+                sb.AppendLine("      background: rgba(30, 41, 59, 0.7);");
+                sb.AppendLine("      padding: 8px 16px;");
+                sb.AppendLine("      border-radius: 8px;");
+                sb.AppendLine("      border: 1px solid var(--border);");
+                sb.AppendLine("      font-size: 0.9em;");
+                sb.AppendLine("    }");
+                sb.AppendLine("    .main-container {");
+                sb.AppendLine("      display: flex;");
+                sb.AppendLine("      flex: 1;");
+                sb.AppendLine("      height: calc(100vh - 70px);");
+                sb.AppendLine("      overflow: hidden;");
+                sb.AppendLine("    }");
+                sb.AppendLine("    .sidebar {");
+                sb.AppendLine("      width: 380px;");
+                sb.AppendLine("      background: #0b0f19;");
+                sb.AppendLine("      border-right: 1px solid var(--border);");
+                sb.AppendLine("      padding: 20px;");
+                sb.AppendLine("      display: flex;");
+                sb.AppendLine("      flex-direction: column;");
+                sb.AppendLine("      gap: 15px;");
+                sb.AppendLine("      overflow-y: auto;");
+                sb.AppendLine("    }");
+                sb.AppendLine("    .sidebar-title {");
+                sb.AppendLine("      font-size: 1.1em;");
+                sb.AppendLine("      font-weight: 700;");
+                sb.AppendLine("      color: #94a3b8;");
+                sb.AppendLine("      margin-bottom: 10px;");
+                sb.AppendLine("      display: flex;");
+                sb.AppendLine("      justify-content: space-between;");
+                sb.AppendLine("      align-items: center;");
+                sb.AppendLine("    }");
+                sb.AppendLine("    .map-container {");
+                sb.AppendLine("      flex: 1;");
+                sb.AppendLine("      background: #111;");
+                sb.AppendLine("      position: relative;");
+                sb.AppendLine("    }");
+                sb.AppendLine("    #map {");
+                sb.AppendLine("      width: 100%;");
+                sb.AppendLine("      height: 100%;");
+                sb.AppendLine("    }");
+                sb.AppendLine("    .card {");
+                sb.AppendLine("      background: var(--card-bg);");
+                sb.AppendLine("      border-radius: 12px;");
+                sb.AppendLine("      padding: 16px;");
+                sb.AppendLine("      border: 1px solid var(--border);");
+                sb.AppendLine("      position: relative;");
+                sb.AppendLine("      overflow: hidden;");
+                sb.AppendLine("      cursor: pointer;");
+                sb.AppendLine("      transition: all 0.2s ease-in-out;");
+                sb.AppendLine("    }");
+                sb.AppendLine("    .card::before {");
+                sb.AppendLine("      content: '';");
+                sb.AppendLine("      position: absolute;");
+                sb.AppendLine("      top: 0;");
+                sb.AppendLine("      left: 0;");
+                sb.AppendLine("      width: 4px;");
+                sb.AppendLine("      height: 100%;");
+                sb.AppendLine("      background: var(--offline);");
+                sb.AppendLine("    }");
+                sb.AppendLine("    .card.online::before { background: var(--success); }");
+                sb.AppendLine("    .card.alert::before { background: var(--danger); }");
+                sb.AppendLine("    .card.warning::before { background: var(--warning); }");
+                sb.AppendLine("    .card.alert { animation: pulse-border 2s infinite; }");
+                sb.AppendLine("    @keyframes pulse-border {");
+                sb.AppendLine("      0%, 100% { border-color: var(--border); }");
+                sb.AppendLine("      50% { border-color: var(--danger); }");
+                sb.AppendLine("    }");
+                sb.AppendLine("    .card:hover {");
+                sb.AppendLine("      transform: translateY(-2px);");
+                sb.AppendLine("      border-color: var(--primary);");
+                sb.AppendLine("      box-shadow: 0 4px 12px rgba(0, 0, 0, 0.2);");
+                sb.AppendLine("    }");
+                sb.AppendLine("    .card-header {");
+                sb.AppendLine("      display: flex;");
+                sb.AppendLine("      justify-content: space-between;");
+                sb.AppendLine("      align-items: flex-start;");
+                sb.AppendLine("      margin-bottom: 12px;");
+                sb.AppendLine("    }");
+                sb.AppendLine("    .card-title {");
+                sb.AppendLine("      font-weight: 700;");
+                sb.AppendLine("      font-size: 1.05em;");
+                sb.AppendLine("    }");
+                sb.AppendLine("    .card-user {");
+                sb.AppendLine("      font-size: 0.85em;");
+                sb.AppendLine("      color: #94a3b8;");
+                sb.AppendLine("      margin-top: 2px;");
+                sb.AppendLine("    }");
+                sb.AppendLine("    .status-badge {");
+                sb.AppendLine("      padding: 3px 8px;");
+                sb.AppendLine("      border-radius: 9999px;");
+                sb.AppendLine("      font-size: 0.7em;");
+                sb.AppendLine("      font-weight: 800;");
+                sb.AppendLine("      text-transform: uppercase;");
+                sb.AppendLine("    }");
+                sb.AppendLine("    .card.online .status-badge { background: rgba(34, 197, 94, 0.15); color: var(--success); }");
+                sb.AppendLine("    .card.alert .status-badge { background: rgba(239, 68, 68, 0.15); color: var(--danger); }");
+                sb.AppendLine("    .card.warning .status-badge { background: rgba(245, 158, 11, 0.15); color: var(--warning); }");
+                sb.AppendLine("    .card.offline .status-badge { background: rgba(100, 116, 139, 0.15); color: var(--offline); }");
+                sb.AppendLine("    .card-details {");
+                sb.AppendLine("      font-size: 0.8em;");
+                sb.AppendLine("      color: #cbd5e1;");
+                sb.AppendLine("      display: flex;");
+                sb.AppendLine("      flex-direction: column;");
+                sb.AppendLine("      gap: 6px;");
+                sb.AppendLine("    }");
+                sb.AppendLine("    .detail-row { display: flex; align-items: center; gap: 8px; }");
+                sb.AppendLine("    .detail-row i { color: var(--primary); width: 14px; }");
+                sb.AppendLine("    .no-soldiers {");
+                sb.AppendLine("      text-align: center;");
+                sb.AppendLine("      padding: 40px 20px;");
+                sb.AppendLine("      color: #64748b;");
+                sb.AppendLine("      border: 1px dashed var(--border);");
+                sb.AppendLine("      border-radius: 12px;");
+                sb.AppendLine("    }");
+                sb.AppendLine("    .no-soldiers i { font-size: 2.5em; margin-bottom: 10px; }");
+                sb.AppendLine("  </style>");
+                sb.AppendLine("</head>");
+                sb.AppendLine("<body>");
+                sb.AppendLine("  <header>");
+                sb.AppendLine("    <div class='header-logo'>SECURITY <span>MONITOR</span></div>");
+                sb.AppendLine("    <div class='header-info'>");
+                sb.AppendLine($"      <div class='badge-info'><i class='fas fa-network-wired'></i> Red: <strong style='color:var(--success)'>{AuthorizedSsid}</strong></div>");
+                sb.AppendLine($"      <div class='badge-info'><i class='fas fa-shield-halved'></i> Agentes: <strong id='agent-count'>0</strong></div>");
+                sb.AppendLine("    </div>");
+                sb.AppendLine("  </header>");
+                sb.AppendLine("  <div class='main-container'>");
+                sb.AppendLine("    <div class='sidebar'>");
+                sb.AppendLine("      <div class='sidebar-title'>");
+                sb.AppendLine("        <span>Dispositivos Soldados</span>");
+                sb.AppendLine("        <span id='sync-indicator' style='font-size:0.8em; font-weight:normal; color:#64748b;'><i class='fas fa-rotate fa-spin'></i></span>");
+                sb.AppendLine("      </div>");
+                sb.AppendLine("      <div id='soldiers-list'></div>");
+                sb.AppendLine("    </div>");
+                sb.AppendLine("    <div class='map-container'>");
+                sb.AppendLine("      <div id='map'></div>");
+                sb.AppendLine("    </div>");
+                sb.AppendLine("  </div>");
+                sb.AppendLine("  <script src='https://unpkg.com/leaflet@1.9.4/dist/leaflet.js'></script>");
+                sb.AppendLine("  <script>");
+                sb.AppendLine($"    const baseConfig = {{");
+                sb.AppendLine($"      lat: {BaseLatitude.ToString(System.Globalization.CultureInfo.InvariantCulture)},");
+                sb.AppendLine($"      lon: {BaseLongitude.ToString(System.Globalization.CultureInfo.InvariantCulture)},");
+                sb.AppendLine($"      radius: {AllowedRadius.ToString(System.Globalization.CultureInfo.InvariantCulture)},");
+                sb.AppendLine($"      authorizedSsid: '{AuthorizedSsid}'");
+                sb.AppendLine($"    }};");
+                sb.AppendLine("    ");
+                sb.AppendLine("    // Inicializar mapa Leaflet");
+                sb.AppendLine("    const map = L.map('map').setView([baseConfig.lat, baseConfig.lon], 15);");
+                sb.AppendLine("    ");
+                sb.AppendLine("    // Usar mapa oscuro CartoDB");
+                sb.AppendLine("    L.tileLayer('https://{{s}}.basemaps.cartocdn.com/dark_all/{{z}}/{{x}}/{{y}}{{r}}.png', {{");
+                sb.AppendLine("      attribution: '&copy; OpenStreetMap contributors &copy; CARTO'");
+                sb.AppendLine("    }}).addTo(map);");
+                sb.AppendLine("    ");
+                sb.AppendLine("    // Dibujar geocerca");
+                sb.AppendLine("    const geofenceCircle = L.circle([baseConfig.lat, baseConfig.lon], {{");
+                sb.AppendLine("      color: '#38bdf8',");
+                sb.AppendLine("      fillColor: '#38bdf8',");
+                sb.AppendLine("      fillOpacity: 0.1,");
+                sb.AppendLine("      weight: 1.5,");
+                sb.AppendLine("      radius: baseConfig.radius");
+                sb.AppendLine("    }}).addTo(map);");
+                sb.AppendLine("    ");
+                sb.AppendLine("    // Marcador de base");
+                sb.AppendLine("    const baseMarker = L.marker([baseConfig.lat, baseConfig.lon], {{");
+                sb.AppendLine("      icon: L.divIcon({{");
+                sb.AppendLine("        className: 'base-marker-icon',");
+                sb.AppendLine("        html: '<div style=\"background:#38bdf8; width:12px; height:12px; border-radius:50%; border:2px solid #fff; box-shadow:0 0 10px #38bdf8;\"></div>',");
+                sb.AppendLine("        iconSize: [12, 12]");
+                sb.AppendLine("      }})");
+                sb.AppendLine("    }}).addTo(map).bindPopup('<b>Centro de Geocerca (Sede Base)</b>');");
+                sb.AppendLine("    ");
+                sb.AppendLine("    const markers = {{}};");
+                sb.AppendLine("    ");
+                sb.AppendLine("    async function fetchSoldiers() {{");
+                sb.AppendLine("      const syncEl = document.getElementById('sync-indicator');");
+                sb.AppendLine("      syncEl.style.opacity = '1';");
+                sb.AppendLine("      try {{");
+                sb.AppendLine("        const response = await fetch('/api/soldiers');");
+                sb.AppendLine("        const soldiers = await response.json();");
+                sb.AppendLine("        ");
+                sb.AppendLine("        document.getElementById('agent-count').innerText = soldiers.length;");
+                sb.AppendLine("        const listContainer = document.getElementById('soldiers-list');");
+                sb.AppendLine("        listContainer.innerHTML = '';");
+                sb.AppendLine("        ");
+                sb.AppendLine("        if (soldiers.length === 0) {{");
+                sb.AppendLine("          listContainer.innerHTML = `");
+                sb.AppendLine("            <div class='no-soldiers'>");
+                sb.AppendLine("              <i class='fas fa-laptop-code'></i>");
+                sb.AppendLine("              <div>Esperando conexión de soldados...</div>");
+                sb.AppendLine("            </div>`;");
+                sb.AppendLine("          // Remover marcadores antiguos");
+                sb.AppendLine("          for (let key in markers) {{");
+                sb.AppendLine("            map.removeLayer(markers[key]);");
+                sb.AppendLine("            delete markers[key];");
+                sb.AppendLine("          }}");
+                sb.AppendLine("          return;");
+                sb.AppendLine("        }}");
+                sb.AppendLine("        ");
+                sb.AppendLine("        const activeKeys = {{}};");
+                sb.AppendLine("        ");
+                sb.AppendLine("        soldiers.forEach(s => {{");
+                sb.AppendLine("          activeKeys[s.machineName] = true;");
+                sb.AppendLine("          const lastSeenDate = new Date(s.lastSeen);");
+                sb.AppendLine("          const diffMs = new Date() - lastSeenDate;");
+                sb.AppendLine("          const diffMin = diffMs / 1000 / 60;");
+                sb.AppendLine("          ");
+                sb.AppendLine("          const isCriticalOffline = diffMin >= 30;");
+                sb.AppendLine("          const isOffline = diffMin >= 5 && !isCriticalOffline;");
+                sb.AppendLine("          const hasAlert = !s.isOnAuthorizedNetwork || !s.isInAllowedRadius || isCriticalOffline;");
+                sb.AppendLine("          ");
+                sb.AppendLine("          let statusClass = 'online';");
+                sb.AppendLine("          let statusText = 'Protegido';");
+                sb.AppendLine("          let markerColor = '#22c55e'; // verde");
+                sb.AppendLine("          ");
+                sb.AppendLine("          if (hasAlert) {{");
+                sb.AppendLine("            statusClass = 'alert';");
+                sb.AppendLine("            statusText = isCriticalOffline ? 'PERDIDO (>30m)' : 'ALERTA';");
+                sb.AppendLine("            markerColor = '#ef4444'; // rojo");
+                sb.AppendLine("          }} else if (isOffline) {{");
+                sb.AppendLine("            statusClass = 'warning';");
+                sb.AppendLine("            statusText = 'Apagado / Sin Red';");
+                sb.AppendLine("            markerColor = '#f59e0b'; // naranja");
+                sb.AppendLine("          }}");
+                sb.AppendLine("          ");
+                sb.AppendLine("          // Crear tarjeta");
+                sb.AppendLine("          const card = document.createElement('div');");
+                sb.AppendLine("          card.className = `card ${statusClass}`;");
+                sb.AppendLine("          card.innerHTML = `");
+                sb.AppendLine("            <div class='card-header'>");
+                sb.AppendLine("              <div>");
+                sb.AppendLine("                <div class='card-title'>\\${s.machineName}</div>");
+                sb.AppendLine("                <div class='card-user'><i class='fas fa-user'></i> \\${s.userName}</div>");
+                sb.AppendLine("              </div>");
+                sb.AppendLine("              <span class='status-badge'>\\${statusText}</span>");
+                sb.AppendLine("            </div>");
+                sb.AppendLine("            <div class='card-details'>");
+                sb.AppendLine("              <div class='detail-row'><i class='fas fa-plug'></i> IP: \\${s.ipAddress}</div>");
+                sb.AppendLine("              <div class='detail-row'><i class='fas fa-wifi'></i> Red: \\${s.currentNetworkSsid || 'N/A'} (\\${s.connectionType})</div>");
+                sb.AppendLine("              <div class='detail-row'><i class='fas fa-clock'></i> Pulso: \\${diffMin < 1 ? 'ahora mismo' : 'hace ' + Math.round(diffMin) + 'm'}</div>");
+                sb.AppendLine("            </div>`;");
+                sb.AppendLine("          ");
+                sb.AppendLine("          card.onclick = () => {{");
+                sb.AppendLine("            if (s.latitude && s.longitude) {{");
+                sb.AppendLine("              map.setView([s.latitude, s.longitude], 16);");
+                sb.AppendLine("              if (markers[s.machineName]) {{");
+                sb.AppendLine("                markers[s.machineName].openPopup();");
+                sb.AppendLine("              }}");
+                sb.AppendLine("            }}");
+                sb.AppendLine("          }};");
+                sb.AppendLine("          ");
+                sb.AppendLine("          listContainer.appendChild(card);");
+                sb.AppendLine("          ");
+                sb.AppendLine("          // Actualizar/Crear marcador de Leaflet");
+                sb.AppendLine("          if (s.latitude && s.longitude) {{");
+                sb.AppendLine("            const popupContent = `");
+                sb.AppendLine("              <div style='color:#1e293b; font-family:sans-serif;'>");
+                sb.AppendLine("                <b style='font-size:1.1em;'>\\${s.machineName}</b><br/>");
+                sb.AppendLine("                <b>Usuario:</b> \\${s.userName}<br/>");
+                sb.AppendLine("                <b>IP:</b> \\${s.ipAddress}<br/>");
+                sb.AppendLine("                <b>Red:</b> \\${s.currentNetworkSsid} (\\${s.connectionType})<br/>");
+                sb.AppendLine("                <b>Lat/Lon:</b> \\${s.latitude.toFixed(5)}, \\${s.longitude.toFixed(5)}<br/>");
+                sb.AppendLine("                <b>Estado:</b> <span style='color:\\${markerColor}; font-weight:bold;'>\\${statusText}</span>");
+                sb.AppendLine("              </div>`;");
+                sb.AppendLine("            ");
+                sb.AppendLine("            if (markers[s.machineName]) {{");
+                sb.AppendLine("              markers[s.machineName].setLatLng([s.latitude, s.longitude]);");
+                sb.AppendLine("              markers[s.machineName].getPopup().setContent(popupContent);");
+                sb.AppendLine("            }} else {{");
+                sb.AppendLine("              markers[s.machineName] = L.marker([s.latitude, s.longitude], {{");
+                sb.AppendLine("                icon: L.divIcon({{");
+                sb.AppendLine("                  className: 'soldier-marker',");
+                sb.AppendLine("                  html: \\`<div style=\"background:\\${markerColor}; width:16px; height:16px; border-radius:50%; border:3px solid #fff; box-shadow:0 0 8px rgba(0,0,0,0.5);\"></div>\\`,");
+                sb.AppendLine("                  iconSize: [16, 16]");
+                sb.AppendLine("                })");
+                sb.AppendLine("              }}).addTo(map).bindPopup(popupContent);");
+                sb.AppendLine("            }}");
+                sb.AppendLine("          }}");
+                sb.AppendLine("        }});");
+                sb.AppendLine("        ");
+                sb.AppendLine("        // Eliminar marcadores de soldados que ya no están");
+                sb.AppendLine("        for (let key in markers) {{");
+                sb.AppendLine("          if (!activeKeys[key]) {{");
+                sb.AppendLine("            map.removeLayer(markers[key]);");
+                sb.AppendLine("            delete markers[key];");
+                sb.AppendLine("          }}");
+                sb.AppendLine("        }}");
+                sb.AppendLine("      }} catch (err) {{");
+                sb.AppendLine("        console.error('Error al actualizar soldados:', err);");
+                sb.AppendLine("      }} finally {{");
+                sb.AppendLine("        setTimeout(() => {{ syncEl.style.opacity = '0'; }}, 500);");
+                sb.AppendLine("      }}");
+                sb.AppendLine("    }}");
+                sb.AppendLine("    ");
+                sb.AppendLine("    // Cargar inicialmente y configurar temporizador");
+                sb.AppendLine("    fetchSoldiers();");
+                sb.AppendLine("    setInterval(fetchSoldiers, 5000);");
+                sb.AppendLine("  </script>");
+                sb.AppendLine("</body>");
+                sb.AppendLine("</html>");
                 return Results.Content(sb.ToString(), "text/html", Encoding.UTF8);
             });
 
@@ -150,6 +468,7 @@ namespace SecurityMonitor.Commander.Desktop.Server
             {
                 await _host.StopAsync();
                 _host.Dispose();
+                _host = null;
             }
         }
     }

@@ -43,9 +43,9 @@ namespace SecurityMonitor.Commander.Desktop
 
                 // Cargar config inicial en la UI
                 txtAuthorizedSsid.Text = _serverHost.AuthorizedSsid;
-                txtLatitude.Text = _serverHost.BaseLatitude.ToString();
-                txtLongitude.Text = _serverHost.BaseLongitude.ToString();
-                txtRadius.Text = _serverHost.AllowedRadius.ToString();
+                txtLatitude.Text = _serverHost.BaseLatitude.ToString(System.Globalization.CultureInfo.InvariantCulture);
+                txtLongitude.Text = _serverHost.BaseLongitude.ToString(System.Globalization.CultureInfo.InvariantCulture);
+                txtRadius.Text = _serverHost.AllowedRadius.ToString(System.Globalization.CultureInfo.InvariantCulture);
                 chkMuteAlerts.IsChecked = _serverHost.MuteAlerts;
 
                 StaticLog.OnHeartbeat += HandleHeartbeat;
@@ -109,18 +109,37 @@ namespace SecurityMonitor.Commander.Desktop
         private void SaveConfig_Click(object sender, RoutedEventArgs e)
         {
             _serverHost.AuthorizedSsid = txtAuthorizedSsid.Text;
-            if (double.TryParse(txtLatitude.Text, out double lat)) _serverHost.BaseLatitude = lat;
-            if (double.TryParse(txtLongitude.Text, out double lon)) _serverHost.BaseLongitude = lon;
-            if (double.TryParse(txtRadius.Text, out double rad)) _serverHost.AllowedRadius = rad;
+            if (double.TryParse(txtLatitude.Text, System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out double lat)) _serverHost.BaseLatitude = lat;
+            if (double.TryParse(txtLongitude.Text, System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out double lon)) _serverHost.BaseLongitude = lon;
+            if (double.TryParse(txtRadius.Text, System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out double rad)) _serverHost.AllowedRadius = rad;
             _serverHost.MuteAlerts = chkMuteAlerts.IsChecked ?? false;
+
+            _serverHost.SaveSettings(); // PERSISTENCIA DE AJUSTES
 
             MessageBox.Show("Configuración guardada correctamente.", "Éxito", MessageBoxButton.OK, MessageBoxImage.Information);
             webView.Reload();
         }
 
+        private bool _isShuttingDown = false;
+
         private async void MainWindow_Closing(object? sender, CancelEventArgs e)
         {
-            await _serverHost.StopAsync();
+            if (!_isShuttingDown)
+            {
+                e.Cancel = true; // Cancelar el cierre para permitir el apagado asíncrono
+                _isShuttingDown = true;
+
+                statusCircle.Fill = System.Windows.Media.Brushes.Gray;
+                statusText.Text = "Apagando servidor...";
+
+                try
+                {
+                    await _serverHost.StopAsync();
+                }
+                catch { }
+
+                this.Close(); // Cerrar definitivamente
+            }
         }
 
         private void OpenWindow_Click(object sender, RoutedEventArgs e)
@@ -130,9 +149,24 @@ namespace SecurityMonitor.Commander.Desktop
             this.Activate();
         }
 
-        private void ExitApp_Click(object sender, RoutedEventArgs e)
+        private async void ExitApp_Click(object sender, RoutedEventArgs e)
         {
+            _isShuttingDown = true;
+            statusCircle.Fill = System.Windows.Media.Brushes.Gray;
+            statusText.Text = "Apagando servidor...";
+
+            try
+            {
+                await _serverHost.StopAsync();
+            }
+            catch { }
+
             Application.Current.Shutdown();
+        }
+
+        private void notifyIcon_TrayMouseDoubleClick(object sender, RoutedEventArgs e)
+        {
+            OpenWindow_Click(sender, e);
         }
 
         protected override void OnStateChanged(EventArgs e)

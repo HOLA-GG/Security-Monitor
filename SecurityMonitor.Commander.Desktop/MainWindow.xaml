@@ -117,7 +117,7 @@
         <tb:TaskbarIcon x:Name="notifyIcon"
                         IconSource="Assets/security_monitor_logo.png"
                         ToolTipText="Security Monitor Comandante"
-                        DoubleClickCommand="{Binding ShowWindowCommand}">
+                        TrayMouseDoubleClick="notifyIcon_TrayMouseDoubleClick">
             <tb:TaskbarIcon.ContextMenu>
                 <ContextMenu>
                     <MenuItem Header="Abrir Dashboard" Click="OpenWindow_Click" />

@@ -2,13 +2,13 @@
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:tb="clr-namespace:Hardcodet.Wpf.TaskbarNotification;assembly=Hardcodet.NotifyIcon.Wpf"
-        Title="Security Monitor - Soldado" Height="320" Width="420"
+        Title="Security Monitor - Soldado" Height="440" Width="420"
         WindowStartupLocation="CenterScreen" ResizeMode="NoResize">
     <Grid>
         <tb:TaskbarIcon x:Name="notifyIcon"
                         IconSource="Assets/security_monitor_logo.png"
                         ToolTipText="Security Monitor Soldado (Activo)"
-                        DoubleClickCommand="{Binding ShowWindowCommand}">
+                        TrayMouseDoubleClick="notifyIcon_TrayMouseDoubleClick">
             <tb:TaskbarIcon.ContextMenu>
                 <ContextMenu>
                     <MenuItem Header="Configurar" Click="OpenConfig_Click" />
@@ -24,7 +24,24 @@
             <TextBlock Text="Dirección del Comandante (URL):" Margin="0,0,0,5"/>
             <TextBox x:Name="txtCommanderUrl" Padding="5" Margin="0,0,0,15"/>
             <TextBlock Text="Red WiFi Autorizada (SSID):" Margin="0,0,0,5"/>
-            <TextBox x:Name="txtAuthorizedSsid" Padding="5" Margin="0,0,0,20"/>
+            <TextBox x:Name="txtAuthorizedSsid" Padding="5" Margin="0,0,0,15"/>
+
+            <Grid Margin="0,0,0,10">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto"/>
+                </Grid.RowDefinitions>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="10"/>
+                    <ColumnDefinition Width="*"/>
+                </Grid.ColumnDefinitions>
+                <TextBlock Text="Latitud Base:" Margin="0,0,0,2"/>
+                <TextBlock Grid.Column="2" Text="Longitud Base:" Margin="0,0,0,2"/>
+                <TextBox x:Name="txtLatitude" Grid.Row="1" Padding="5"/>
+                <TextBox x:Name="txtLongitude" Grid.Row="1" Grid.Column="2" Padding="5"/>
+            </Grid>
+            <Button Content="Detectar Ubicación GPS" Click="DetectGps_Click" Margin="0,0,0,20" Padding="5" Background="#27ae60" Foreground="White" BorderThickness="0" FontWeight="Bold"/>
             
             <Button Content="Guardar y Aplicar" Click="Save_Click" Padding="10" Background="#2980b9" Foreground="White" BorderThickness="0" FontWeight="Bold"/>
 
