@@ -124,6 +124,18 @@ def dashboard():
     formatted_soldiers = [dict(s) for s in soldiers]
     return render_template('dashboard.html', soldiers=formatted_soldiers, now=datetime.now().strftime("%H:%M:%S"), account_name=account)
 
+@app.route('/api/soldiers')
+@limiter.limit("30 per minute")
+def get_soldiers():
+    account = request.args.get('account', 'DEFAULT_USER')
+    account = ''.join(e for e in account if e.isalnum() or e in ['_', '-'])
+    conn = sqlite3.connect(DB_NAME)
+    conn.row_factory = sqlite3.Row
+    c = conn.cursor()
+    soldiers = c.execute("SELECT * FROM soldiers WHERE account_id = ? ORDER BY last_seen DESC", (account,)).fetchall()
+    conn.close()
+    return jsonify([dict(s) for s in soldiers])
+
 @app.route('/api/heartbeat', methods=['POST'])
 @limiter.limit("5 per minute") # Un soldado no debería reportar más de esto
 def heartbeat():
