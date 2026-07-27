@@ -34,10 +34,10 @@ namespace SecurityMonitor.Commander.Desktop
             try
             {
                 await _serverHost.StartAsync();
-                
+
                 string userDataFolder = System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "SecurityMonitorCommander");
                 var env = await Microsoft.Web.WebView2.Core.CoreWebView2Environment.CreateAsync(null, userDataFolder);
-                
+
                 await webView.EnsureCoreWebView2Async(env);
                 webView.Source = new Uri("http://localhost:5000");
 
@@ -76,7 +76,7 @@ namespace SecurityMonitor.Commander.Desktop
                 existing.IpAddress = heartbeat.IpAddress;
                 existing.ConnectionInfo = $"{heartbeat.ConnectionType} ({heartbeat.CurrentNetworkSsid})";
                 existing.LastSeen = heartbeat.Timestamp;
-                
+
                 bool isAlert = !heartbeat.IsOnAuthorizedNetwork || !heartbeat.IsInAllowedRadius;
                 existing.Status = isAlert ? "ALERTA" : "Protegido";
             });

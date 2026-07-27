@@ -10,7 +10,7 @@ public static class CryptoService
 {
     // Sal fija para fortalecer la derivación de claves (Cisco IKEv2 style)
     private static readonly byte[] StaticSalt = Encoding.UTF8.GetBytes("SM-Cisco-IKEv2-SecurityProtocol-v2");
-    
+
     // Clave de tráfico maestra compartida entre Soldado y Comandante
     private static readonly byte[] TrafficSecret = Encoding.UTF8.GetBytes("SM-Cisco-IPsec-Heartbeat-Traffic-AES256-Key");
 
@@ -122,7 +122,7 @@ public static class CryptoService
     /// </summary>
     public static string Decrypt(string cipherText)
     {
-        if (string.IsNullOrEmpty(cipherText) || !cipherText.StartsWith(EncryptedPrefix)) 
+        if (string.IsNullOrEmpty(cipherText) || !cipherText.StartsWith(EncryptedPrefix))
             return cipherText;
 
         string data = cipherText.Substring(EncryptedPrefix.Length);

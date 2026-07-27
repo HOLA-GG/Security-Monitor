@@ -38,15 +38,15 @@ public class AgentWorker : BackgroundService
 
         // Usar 30 segundos por defecto para una respuesta más rápida
         var intervalMinutes = _configuration.GetValue<double>("AgentSettings:HeartbeatIntervalMinutes", 0.5);
-        
+
         // --- DESENCRIPTACIÓN DE CONFIGURACIÓN (CISCO PROTOCOLS) ---
         var rawAuthorizedNetwork = _configuration.GetValue<string>("AgentSettings:AuthorizedNetwork", "") ?? "";
         var authorizedNetwork = CryptoService.Decrypt(rawAuthorizedNetwork);
         var accountId = _configuration.GetValue<string>("AgentSettings:AccountId", "DEFAULT_USER") ?? "DEFAULT_USER";
-        
+
         var rawLat = _configuration.GetValue<string>("AgentSettings:OriginLatitude", "0") ?? "0";
         var rawLon = _configuration.GetValue<string>("AgentSettings:OriginLongitude", "0") ?? "0";
-        
+
         var decryptedLat = CryptoService.Decrypt(rawLat);
         var decryptedLon = CryptoService.Decrypt(rawLon);
 
@@ -79,7 +79,7 @@ public class AgentWorker : BackgroundService
                     if (System.IO.File.Exists(appSettingsPath))
                     {
                         string json = System.IO.File.ReadAllText(appSettingsPath);
-                        
+
                         // Encriptar antes de guardar
                         string encLat = CryptoService.Encrypt(originLat.ToString(System.Globalization.CultureInfo.InvariantCulture));
                         string encLon = CryptoService.Encrypt(originLon.ToString(System.Globalization.CultureInfo.InvariantCulture));
@@ -93,7 +93,7 @@ public class AgentWorker : BackgroundService
             }
         }
 
-        _logger.LogInformation("Configurado para monitorear red: '{Network}', Intervalo: {Interval} min", 
+        _logger.LogInformation("Configurado para monitorear red: '{Network}', Intervalo: {Interval} min",
             authorizedNetwork, intervalMinutes);
 
         while (!stoppingToken.IsCancellationRequested)
@@ -102,9 +102,7 @@ public class AgentWorker : BackgroundService
             {
                 // Obtener SSID actual real
                 var currentSsid = _networkMonitor.GetCurrentSsid();
-                var isAuthorizedNet = string.IsNullOrEmpty(authorizedNetwork) || 
-                    currentSsid.Equals(authorizedNetwork, StringComparison.OrdinalIgnoreCase) ||
-                    _networkMonitor.IsInAuthorizedNetwork(authorizedNetwork);
+                var isAuthorizedNet = _networkMonitor.IsInAuthorizedNetwork(authorizedNetwork);
 
                 var location = await _geoLocation.GetCurrentLocationAsync();
                 var isOutsideGeo = _geoLocation.IsOutsideGeofence(
@@ -138,26 +136,26 @@ public class AgentWorker : BackgroundService
                 if (responseConfig != null)
                 {
                     _logger.LogInformation("Heartbeat enviado correctamente al Comandante.");
-                    
+
                     // Actualizar configuración centralizada si el Comandante envió valores válidos
                     if (responseConfig.BaseLatitude != 0 || responseConfig.BaseLongitude != 0)
                     {
                         if (authorizedNetwork != responseConfig.AuthorizedNetwork && !string.IsNullOrEmpty(responseConfig.AuthorizedNetwork))
                         {
-                            _logger.LogInformation("Actualizando SSID Autorizado centralizado de '{Old}' a '{New}'", 
+                            _logger.LogInformation("Actualizando SSID Autorizado centralizado de '{Old}' a '{New}'",
                                 authorizedNetwork, responseConfig.AuthorizedNetwork);
                             authorizedNetwork = responseConfig.AuthorizedNetwork;
                         }
                         if (originLat != responseConfig.BaseLatitude || originLon != responseConfig.BaseLongitude)
                         {
-                            _logger.LogInformation("Actualizando Coordenadas de Geocerca centralizadas de ({OldLat},{OldLon}) a ({NewLat},{NewLon})", 
+                            _logger.LogInformation("Actualizando Coordenadas de Geocerca centralizadas de ({OldLat},{OldLon}) a ({NewLat},{NewLon})",
                                 originLat, originLon, responseConfig.BaseLatitude, responseConfig.BaseLongitude);
                             originLat = responseConfig.BaseLatitude;
                             originLon = responseConfig.BaseLongitude;
                         }
                         if (radiusMeters != responseConfig.AllowedRadiusMeters && responseConfig.AllowedRadiusMeters > 0)
                         {
-                            _logger.LogInformation("Actualizando Radio Permitido centralizado de {Old}m a {New}m", 
+                            _logger.LogInformation("Actualizando Radio Permitido centralizado de {Old}m a {New}m",
                                 radiusMeters, responseConfig.AllowedRadiusMeters);
                             radiusMeters = responseConfig.AllowedRadiusMeters;
                         }
@@ -168,7 +166,7 @@ public class AgentWorker : BackgroundService
                     // Si falla el envío, guardar localmente para reintentar
                     _localStorage.SaveAlert(payload);
                     _logger.LogWarning("No se pudo contactar al Comandante. Guardando localmente.");
-                    
+
                     // Reintentar los pendientes
                     var pendings = _localStorage.GetPendingAlerts();
                     foreach (var pending in pendings)

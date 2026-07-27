@@ -15,17 +15,20 @@ namespace SecurityMonitor.Commander.Services
     public class BroadcastService : BackgroundService
     {
         private readonly ILogger<BroadcastService> _logger;
+        private readonly Microsoft.Extensions.Configuration.IConfiguration _configuration;
         private const int BroadcastPort = 47777;
         private const string MagicHeader = "SECURITY_MONITOR_COMMANDER:";
 
-        public BroadcastService(ILogger<BroadcastService> logger)
+        public BroadcastService(ILogger<BroadcastService> logger, Microsoft.Extensions.Configuration.IConfiguration configuration)
         {
             _logger = logger;
+            _configuration = configuration;
         }
 
         protected override async Task ExecuteAsync(CancellationToken stoppingToken)
         {
-            _logger.LogInformation("BroadcastService iniciado. Transmitiendo presencia en UDP:{Port}", BroadcastPort);
+            var serverPort = _configuration.GetValue<int>("AgentSettings:ServerPort", 5001);
+            _logger.LogInformation("BroadcastService iniciado. Transmitiendo presencia en UDP:{Port} con URL puerto {WebPort}", BroadcastPort, serverPort);
 
             using var udpClient = new UdpClient();
             udpClient.EnableBroadcast = true;
@@ -35,7 +38,7 @@ namespace SecurityMonitor.Commander.Services
                 try
                 {
                     var myIp = GetLocalIpAddress();
-                    var message = $"{MagicHeader}http://{myIp}:5000";
+                    var message = $"{MagicHeader}http://{myIp}:{serverPort}";
                     var data = Encoding.UTF8.GetBytes(message);
 
                     // Broadcast a toda la subred

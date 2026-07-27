@@ -1,0 +1,179 @@
+===============================================================================
+       SECURITY MONITOR - ESPECIFICACIÓN MAESTRA DE ARQUITECTURA Y PROMPT
+===============================================================================
+
+1. VISIÓN GENERAL Y OBJETIVO DEL SISTEMA
+-------------------------------------------------------------------------------
+Security Monitor es un sistema corporativo de monitoreo de seguridad, telemetría y 
+geolocalización en tiempo real para endpoints bajo Windows. Permite rastrear la 
+ubicación física de los dispositivos de la organización ("Soldados") y 
+administrarlos desde un servidor central con panel de control visual ("Comandante"), 
+asegurando que los equipos no salgan de las instalaciones o zonas geográficas 
+autorizadas (Geofencing) ni se conecten a redes no permitidas.
+
+
+2. ARQUITECTURA DEL SISTEMA Y FLUJO DE DATOS
+-------------------------------------------------------------------------------
+
++-----------------------------------------------------------------------------+
+|                            SECURITY MONITOR SYSTEM                          |
++-----------------------------------------------------------------------------+
+|                                                                             |
+|  [ AGENTE SOLDADO ]                                                         |
+|  (Worker Service en Endpoint)                                               |
+|    |--> 1. Obtiene HWID (MAC + BIOS + MachineGuid)                          |
+|    |--> 2. Captura Ubicación (GPS Nativo / Windows Location API / IP)       |
+|    |--> 3. Captura Red (SSID Wi-Fi, IP Local, IP Pública)                   |
+|    |--> 4. Empaqueta HeartbeatDto                                           |
+|    |--> 5. Cifra con AES-256 + HMAC-SHA256 (CryptoService)                  |
+|    |                                                                        |
+|    +-------------------- POST /api/heartbeat --------------------->|        |
+|                                                                    |        |
+|                                                          [ SERVIDOR COMANDANTE ]
+|                                                          (ASP.NET Core Kestrel)
+|                                                            |--> 6. Valida HMAC
+|                                                            |--> 7. Descifra AES
+|                                                            |--> 8. Haversine (Distancia)
+|                                                            |--> 9. Valida SSID
+|                                                            |--> 10. Emite Estado (Normal/Alerta)
+|                                                                    |        |
+|                                                                    v        |
+|                                                          [ DASHBOARD WPF ]  |
+|                                                          (Leaflet OpenStreetMap)
+|                                                            |--> Muestra marcadores
+|                                                            |--> Alertas sonoras
+|                                                            |--> Radio de cobertura
++-----------------------------------------------------------------------------+
+
+
+3. CÓMO FUNCIONA EL SISTEMA (PASO A PASO)
+-------------------------------------------------------------------------------
+
+Paso 1: Inicialización y Autoconfiguración del Soldado
+  - El servicio 'SecurityMonitor.Soldier' inicia como Worker Service en Windows.
+  - Consulta los datos de hardware del equipo para construir la identidad 'HWID':
+      HWID = SHA256(Dirección_MAC_Fábrica + Serial_BIOS + MachineGuid_Registry)
+  - Si es la primera ejecución, lee la ubicación actual y la establece como 
+    "Sede Base" (OriginLatitude, OriginLongitude) en su almacenamiento local.
+
+Paso 2: Captura de Telemetría (Geolocalización y Red)
+  - Geolocalización: Intenta usar 'System.Device.Location.GeoCoordinateWatcher' 
+    (GPS/Wi-Fi integrado en Windows). Si no hay sensor o falla, realiza un fallback 
+    mediante consulta de IP a servicios como ipwhois.
+  - Datos de Red: Escanea la interfaz activa para obtener el SSID Wi-Fi conectado, 
+    la IP privada local y la IP pública.
+
+Paso 3: Cifrado y Protección Anti-Replay
+  - Construye el objeto 'HeartbeatDto' con: HWID, Nombre de Equipo, Coordenadas, 
+    SSID, IPs y Timestamp UTC.
+  - Convierte a JSON y cifra con 'CryptoService':
+      * Cifrado: AES-256-CBC con clave simétrica secreta compartida y IV aleatorio.
+      * Firma de Integridad: HMAC-SHA256 generado sobre el texto cifrado.
+      * Payload final: Contiene Base64(IV + CipherText + HMAC) + Nonce.
+
+Paso 4: Envío y Recepción HTTP
+  - El Soldado realiza una petición HTTP POST a 'http://<IP_COMANDANTE>:5000/api/heartbeat'
+    con el payload cifrado.
+
+Paso 5: Descifrado y Verificación en el Comandante
+  - El servidor 'CommanderServerHost' recibe la petición.
+  - Verifica la firma HMAC-SHA256 para garantizar que no fue modificado en tránsito.
+  - Descifra el contenido usando la clave simétrica AES-256.
+  - Rechaza paquetes con Timestamp vencido (protección contra ataques de réplica).
+
+Paso 6: Evaluador de Geocerca (Geofencing Engine)
+  - El Comandante calcula la distancia entre las coordenadas del Soldado y la 
+    Sede Base de la Organización mediante la fórmula de Haversine:
+      a = sin²(Δlat/2) + cos(lat1) * cos(lat2) * sin²(Δlon/2)
+      c = 2 * atan2(√a, √(1-a))
+      Distancia = R * c  (donde R = 6371000 metros)
+  - Si (Distancia > RadioPermitidoEnMetros) O (SSID_Actual != SSID_Autorizado):
+      -> Estado del Equipo = "ALERTA / FUERA DE PERÍMETRO"
+  - Caso contrario:
+      -> Estado del Equipo = "NORMAL"
+
+Paso 7: Actualización del Dashboard Visual (WPF + Leaflet)
+  - La interfaz WPF actualiza la tabla de dispositivos conectados.
+  - Envía la posición actualizada al control de mapa Leaflet JS (WebView2 / CefSharp).
+  - Dibuja círculos de radio de cobertura (Geofence) y cambia el color del marcador 
+    del Soldado (Verde = Normal, Rojo = Alerta).
+  - Dispara alerta sonora en el Comandante si un equipo entra en estado de Alerta.
+
+
+4. CÓMO CONSTRUIR EL PROYECTO DESDE CERO (GUÍA PASO A PASO)
+-------------------------------------------------------------------------------
+
+Requisitos Previos:
+  - SDK de .NET 8.0 o superior.
+  - Visual Studio 2022 o VS Code con C# Dev Kit.
+  - Windows 10/11 (para APIs de ubicación y registros de HWID).
+
+Estructura de la Solución (.sln):
+  1. SecurityMonitor.Shared (Class Library)
+     - DTOs: HeartbeatDto, HeartbeatResponse, SecurePayload.
+     - Helpers: CryptoService.cs (AES-256-CBC, HMAC-SHA256).
+  2. SecurityMonitor.Soldier (Worker Service)
+     - Services: GeoLocationService, NetworkMonitorService, HeartbeatService.
+     - Workers: AgentWorker.cs (bucle BackgroundService cada N segundos).
+  3. SecurityMonitor.Commander.Desktop (WPF App .NET 8.0)
+     - Server: CommanderServerHost.cs (ASP.NET Core Kestrel embebido).
+     - GUI: MainWindow.xaml (OpenStreetMap + Leaflet HTML embebido en WebView).
+  4. SecurityMonitor.Soldier.Config (WPF App)
+     - Herramienta GUI local para configurar IP de servidor y clave de cifrado.
+
+Paquetes NuGet Necesarios:
+  - Microsoft.AspNetCore.App (incluido en framework web)
+  - Microsoft.Web.WebView2 (para el mapa interactivo en WPF)
+  - System.Management (para lectura de MAC y BIOS en C#)
+
+
+5. PROMPT MAESTRO PARA GENERAR EL CÓDIGO CON IA (COPIAR Y PEGAR)
+-------------------------------------------------------------------------------
+A continuación se presenta el Prompt listo para usar en ChatGPT, Claude o Gemini 
+para solicitar la creación del proyecto completo desde cero:
+
+=============================== INICIO DEL PROMPT ===============================
+Actúa como un Desarrollador Principal de C# y .NET 8.0. Necesito que diseñes y 
+programes desde cero la solución completa del proyecto "Security Monitor". 
+
+Requisitos de la Solución:
+1. Crear una solución C# con 4 proyectos:
+   - SecurityMonitor.Shared (Class Library): Contiene HeartbeatDto, SecurePayload, 
+     HeartbeatResponse y CryptoService (implementando AES-256-CBC + HMAC-SHA256).
+   - SecurityMonitor.Soldier (Worker Service): Servicio en segundo plano que obtiene 
+     HWID (MAC + BIOS + MachineGuid), captura coordenadas (GPS / IP fallback), 
+     obtiene el SSID Wi-Fi conectado, cifra la telemetría y envía un Heartbeat por 
+     HTTP POST cada 10 segundos a la URL del Comandante.
+   - SecurityMonitor.Commander.Desktop (WPF .NET 8): Servidor ASP.NET Core Kestrel 
+     embebido escuchando en el puerto 5000 para recibir Heartbeats. Descifra el 
+     payload, calcula la distancia mediante la fórmula de Haversine contra la 
+     Sede Base y verifica si el SSID coincide con el autorizado. Muestra en un 
+     Dashboard WPF una lista de Soldados y un mapa interactivo Leaflet HTML 
+     marcando la posición real de cada equipo y resaltando en ROJO las alertas.
+   - SecurityMonitor.Soldier.Config (WPF .NET 8): Herramienta para editar 
+     appsettings.json de forma gráfica y probar la conexión con el Comandante.
+
+2. Criterios de Seguridad:
+   - HWID único combinando MAC address, Serial BIOS y MachineGuid.
+   - Cifrado AES-256 con IV aleatorio por transmisión y firma HMAC-SHA256.
+   - Protección anti-replay con timestamp UTC.
+
+Proporciona todo el código fuente de los archivos clave, la estructura del proyecto 
+y las instrucciones de compilación con 'dotnet build'.
+================================ FIN DEL PROMPT ================================
+
+
+6. ESTADO DE IMPLEMENTACIÓN Y WISHLIST
+-------------------------------------------------------------------------------
+[x] HWID infalsificable (MAC + BIOS + MachineGuid).
+[x] Cifrado robusto AES-256 + HMAC-SHA256.
+[x] Servidor embebido Kestrel en WPF con escucha en puerto 5000.
+[x] Geocerca Haversine + Validación SSID Wi-Fi.
+[x] Dashboard con mapa Leaflet OpenStreetMap.
+[ ] Notificaciones externas por Telegram / Email al detectar salida de geocerca.
+[ ] WebSockets (SignalR) para refresco en tiempo real sin polling.
+[ ] Bloqueo remoto de pantalla y captura de foto web en alerta.
+[ ] Mecanismo de actualización automática (Auto-Update).
+
+===============================================================================
+Documento maestro generado exitosamente para Security Monitor.

@@ -16,10 +16,10 @@ namespace SecurityMonitor.Commander.Services
         {
             using var db = new LiteDatabase(_dbPath);
             var col = db.GetCollection<SoldierRecord>("soldiers");
-            
+
             // Usar HardwareFingerprint como ID único (basado en MAC de fábrica, no se puede falsificar)
-            var soldierKey = !string.IsNullOrEmpty(heartbeat.HardwareFingerprint) 
-                ? heartbeat.HardwareFingerprint 
+            var soldierKey = !string.IsNullOrEmpty(heartbeat.HardwareFingerprint)
+                ? heartbeat.HardwareFingerprint
                 : heartbeat.MachineName;
 
             var existing = col.FindById(soldierKey);

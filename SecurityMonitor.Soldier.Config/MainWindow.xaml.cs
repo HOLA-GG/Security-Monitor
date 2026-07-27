@@ -21,7 +21,7 @@ namespace SecurityMonitor.Soldier.Config
             InitializeComponent();
             ResolveConfigPath();
             LoadConfig();
-            
+
             _statusTimer = new DispatcherTimer();
             _statusTimer.Interval = TimeSpan.FromSeconds(3);
             _statusTimer.Tick += (s, e) => UpdateServiceStatus();
@@ -45,7 +45,7 @@ namespace SecurityMonitor.Soldier.Config
                 var imagePath = Microsoft.Win32.Registry.LocalMachine
                     .OpenSubKey(@"SYSTEM\CurrentControlSet\Services\SecurityMonitorSoldier")
                     ?.GetValue("ImagePath")?.ToString()?.Trim('"');
-                
+
                 if (!string.IsNullOrEmpty(imagePath))
                 {
                     var serviceDir = Path.GetDirectoryName(imagePath);
@@ -187,9 +187,9 @@ namespace SecurityMonitor.Soldier.Config
                 }
 
                 File.WriteAllBytes(_configPath, stream.ToArray());
-                
+
                 RestartService();
-                
+
                 MessageBox.Show("Configuración guardada y servicio reiniciado.",
                     "Éxito", MessageBoxButton.OK, MessageBoxImage.Information);
             }
@@ -305,12 +305,12 @@ namespace SecurityMonitor.Soldier.Config
                 {
                     txtLatitude.Text = lat.ToString(System.Globalization.CultureInfo.InvariantCulture);
                     txtLongitude.Text = lon.ToString(System.Globalization.CultureInfo.InvariantCulture);
-                    MessageBox.Show($"Ubicación detectada exitosamente:\nLatitud: {lat}\nLongitud: {lon}", 
+                    MessageBox.Show($"Ubicación detectada exitosamente:\nLatitud: {lat}\nLongitud: {lon}",
                         "Ubicación Detectada", MessageBoxButton.OK, MessageBoxImage.Information);
                 }
                 else
                 {
-                    MessageBox.Show("No se pudo detectar la ubicación actual. Ingrese las coordenadas manualmente o verifique su conexión a Internet.", 
+                    MessageBox.Show("No se pudo detectar la ubicación actual. Ingrese las coordenadas manualmente o verifique su conexión a Internet.",
                         "Detección Fallida", MessageBoxButton.OK, MessageBoxImage.Warning);
                 }
             }
@@ -329,13 +329,13 @@ namespace SecurityMonitor.Soldier.Config
             try
             {
                 using var sc = new ServiceController("SecurityMonitorSoldier");
-                
+
                 if (sc.Status == ServiceControllerStatus.Running)
                 {
                     sc.Stop();
                     sc.WaitForStatus(ServiceControllerStatus.Stopped, TimeSpan.FromSeconds(10));
                 }
-                
+
                 sc.Start();
                 sc.WaitForStatus(ServiceControllerStatus.Running, TimeSpan.FromSeconds(10));
             }
@@ -362,9 +362,9 @@ namespace SecurityMonitor.Soldier.Config
             {
                 using var sc = new ServiceController("SecurityMonitorSoldier");
                 var status = sc.Status;
-                
+
                 txtServiceStatus.Text = $"Estado del Servicio: {status}";
-                
+
                 switch (status)
                 {
                     case ServiceControllerStatus.Running:

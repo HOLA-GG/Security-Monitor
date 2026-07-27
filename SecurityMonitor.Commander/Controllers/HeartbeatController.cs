@@ -11,10 +11,12 @@ namespace SecurityMonitor.Commander.Controllers
     public class HeartbeatController : ControllerBase
     {
         private readonly SoldierRegistryService _registryService;
+        private readonly IConfiguration _configuration;
 
-        public HeartbeatController(SoldierRegistryService registryService)
+        public HeartbeatController(SoldierRegistryService registryService, IConfiguration configuration)
         {
             _registryService = registryService;
+            _configuration = configuration;
         }
 
         [HttpPost]
@@ -52,7 +54,16 @@ namespace SecurityMonitor.Commander.Controllers
                 }
 
                 _registryService.RegisterHeartbeat(heartbeat);
-                return Ok();
+
+                var response = new HeartbeatResponse
+                {
+                    AuthorizedNetwork = _configuration.GetValue<string>("AgentSettings:AuthorizedNetwork") ?? string.Empty,
+                    BaseLatitude = _configuration.GetValue<double>("AgentSettings:OriginLatitude", 4.60971),
+                    BaseLongitude = _configuration.GetValue<double>("AgentSettings:OriginLongitude", -74.08175),
+                    AllowedRadiusMeters = _configuration.GetValue<double>("AgentSettings:AllowedRadiusMeters", 500)
+                };
+
+                return Ok(response);
             }
             catch (Exception)
             {

@@ -4,6 +4,7 @@ using SecurityMonitorAgent.Models;
 using SecurityMonitorAgent.Services.Interfaces;
 using SecurityMonitor.Shared.Models;
 using SecurityMonitor.Shared.Helpers;
+using Polly;
 
 namespace SecurityMonitorAgent.Services.Implementations;
 
@@ -22,14 +23,11 @@ public class HeartbeatService : IHeartbeatService
 
     public async Task<HeartbeatResponse?> SendHeartbeatAsync(HeartbeatPayload payload)
     {
-        // 1. Intentar con URL descubierta automáticamente via UDP broadcast
         var discoveredUrl = CommanderDiscoveryService.DiscoveredCommanderUrl;
-        
-        // 2. Fallback: URL del appsettings.json
+
         var configUrl = _configuration.GetValue<string>("AgentSettings:HeartbeatEndpointUrl")
                         ?? "http://localhost:5000/api/heartbeat";
 
-        // Determinar qué URL usar
         var targetBaseUrl = discoveredUrl ?? ExtractBaseUrl(configUrl);
         var endpointUrl = "/api/heartbeat";
 
@@ -53,7 +51,6 @@ public class HeartbeatService : IHeartbeatService
             Timestamp = payload.Timestamp
         };
 
-        // --- SEGURIDAD MÁXIMA (CISCO PROTOCOLS) ---
         var json = JsonSerializer.Serialize(dto);
         var encryptedData = CryptoService.EncryptTraffic(json);
         var securePayload = new SecurePayload
@@ -64,7 +61,6 @@ public class HeartbeatService : IHeartbeatService
             TimestampTicks = DateTime.UtcNow.Ticks
         };
 
-        // Intentar primero con URL descubierta
         if (discoveredUrl != null)
         {
             var res = await TrySend(targetBaseUrl, endpointUrl, securePayload);
@@ -73,18 +69,17 @@ public class HeartbeatService : IHeartbeatService
             _logger.LogWarning("Falló URL descubierta, intentando con appsettings...");
         }
 
-        // Fallback a configuración manual (puede tener múltiples URLs separadas por coma)
         if (configUrl == "AUTO_DISCOVERY" || string.IsNullOrWhiteSpace(configUrl)) return null;
 
         var urls = configUrl.Split(',', StringSplitOptions.RemoveEmptyEntries);
-        
+
         foreach (var u in urls)
         {
             var cleanUrl = ExtractBaseUrl(u.Trim());
             var res = await TrySend(cleanUrl, endpointUrl, securePayload);
             if (res != null) return res;
         }
-        
+
         return null;
     }
 
@@ -94,9 +89,24 @@ public class HeartbeatService : IHeartbeatService
         {
             var httpClient = _httpClientFactory.CreateClient("HeartbeatClient");
             var fullUrl = $"{baseUrl.TrimEnd('/')}/{path.TrimStart('/')}";
-            var response = await httpClient.PostAsJsonAsync(fullUrl, securePayload);
+
+            var retryPolicy = Policy
+                .Handle<HttpRequestException>()
+                .OrResult<HttpResponseMessage>(r => !r.IsSuccessStatusCode)
+                .WaitAndRetryAsync(3, retryAttempt => TimeSpan.FromSeconds(Math.Pow(2, retryAttempt)),
+                    (outcome, timespan, retryCount, context) =>
+                    {
+                        _logger.LogWarning("HTTP call failed. Status: {StatusCode}. Retrying in {Delay}s (Attempt {Count}/3)",
+                            outcome.Result?.StatusCode, timespan.TotalSeconds, retryCount);
+                    });
+
+            var response = await retryPolicy.ExecuteAsync(async () =>
+            {
+                return await httpClient.PostAsJsonAsync(fullUrl, securePayload);
+            });
+
             _logger.LogInformation("Respuesta del Comandante: HTTP {Status} (Packet Encrypted & Signed)", (int)response.StatusCode);
-            
+
             if (response.IsSuccessStatusCode)
             {
                 try
@@ -107,7 +117,6 @@ public class HeartbeatService : IHeartbeatService
                 }
                 catch
                 {
-                    // Si no hay contenido o falla el parseo, pero fue 2xx, retornamos un objeto vacío
                     return new HeartbeatResponse();
                 }
             }

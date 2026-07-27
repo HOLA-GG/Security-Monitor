@@ -24,7 +24,7 @@ namespace SecurityMonitor.Commander.Services
         {
             using var db = new LiteDatabase(_dbPath);
             var col = db.GetCollection<SoldierRecord>("soldiers");
-            
+
             var existing = col.FindById(heartbeat.MachineName);
             if (existing == null)
             {

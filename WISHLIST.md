@@ -16,13 +16,13 @@ Este documento detalla las posibles mejoras y funcionalidades futuras para el si
 - [ ] **Detección de Manipulación**: Alertar si el archivo de configuración es modificado fuera de la aplicación.
 
 ## 📊 Dashboard y Monitoreo (Comandante)
-- [ ] **Mapa Interactivo**: Integrar OpenStreetMap/Leaflet en el Dashboard para ver la ubicación real de todos los soldados en un mapa en tiempo real.
+- [x] **Mapa Interactivo**: Integrar OpenStreetMap/Leaflet en el Dashboard para ver la ubicación real de todos los soldados en un mapa en tiempo real.
 - [ ] **Alertas en Tiempo Real (SignalR)**: Eliminar el refresco de 5 segundos y usar WebSockets para que las alertas aparezcan instantáneamente.
 - [ ] **Notificaciones Externas**: Envío de alertas por Telegram, Email o WhatsApp cuando un soldado sale de la geocerca.
 - [ ] **Histórico de Ubicaciones**: Guardar un historial de dónde ha estado el soldado (Migas de pan / Breadcrumbs).
 
 ## 🛠️ Administración y Control
-- [ ] **Configuración Centralizada**: Que el Soldado descargue el "Radio Permitido" y el "SSID Autorizado" desde el Comandante en lugar de depender de su JSON local.
+- [x] **Configuración Centralizada**: Que el Soldado descargue el "Radio Permitido" y el "SSID Autorizado" desde el Comandante en lugar de depender de su JSON local.
 - [ ] **Comandos Remotos**:
     - [ ] Captura de pantalla al activarse la alarma.
     - [ ] Mensaje emergente de advertencia al usuario.

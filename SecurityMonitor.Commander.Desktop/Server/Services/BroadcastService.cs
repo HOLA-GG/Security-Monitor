@@ -59,7 +59,7 @@ namespace SecurityMonitor.Commander.Services
             try
             {
                 var interfaces = NetworkInterface.GetAllNetworkInterfaces()
-                    .Where(ni => ni.OperationalStatus == OperationalStatus.Up && 
+                    .Where(ni => ni.OperationalStatus == OperationalStatus.Up &&
                                  ni.NetworkInterfaceType != NetworkInterfaceType.Loopback &&
                                  !ni.Description.Contains("Virtual", StringComparison.OrdinalIgnoreCase) &&
                                  !ni.Description.Contains("Pseudo", StringComparison.OrdinalIgnoreCase));

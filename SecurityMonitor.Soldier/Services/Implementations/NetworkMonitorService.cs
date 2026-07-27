@@ -53,27 +53,37 @@ public class NetworkMonitorService : INetworkMonitorService
     {
         if (string.IsNullOrWhiteSpace(authorizedSsidOrIp)) return true; // Si no hay red configurada, siempre true
 
-        // 1. Comparar SSID real
+        var networks = authorizedSsidOrIp.Split(new[] { ',' }, StringSplitOptions.RemoveEmptyEntries)
+                                         .Select(n => n.Trim())
+                                         .ToList();
+
+        if (networks.Count == 0) return true;
+
         string currentSsid = GetCurrentSsid();
-        if (!string.IsNullOrEmpty(currentSsid) &&
-            currentSsid.Equals(authorizedSsidOrIp, StringComparison.OrdinalIgnoreCase))
-        {
-            return true;
-        }
-
-        // 2. Verificar por prefijo de IP (fallback para Ethernet)
         var localIp = GetLocalIpAddress();
-        if (!string.IsNullOrEmpty(localIp) && localIp.StartsWith(authorizedSsidOrIp))
-            return true;
 
-        // 3. Verificar por nombre de adaptador
-        foreach (var ni in NetworkInterface.GetAllNetworkInterfaces())
+        foreach (var net in networks)
         {
-            if (ni.OperationalStatus == OperationalStatus.Up)
+            // 1. Comparar SSID real
+            if (!string.IsNullOrEmpty(currentSsid) &&
+                currentSsid.Equals(net, StringComparison.OrdinalIgnoreCase))
             {
-                if (ni.Name.Contains(authorizedSsidOrIp, StringComparison.OrdinalIgnoreCase) ||
-                    ni.Description.Contains(authorizedSsidOrIp, StringComparison.OrdinalIgnoreCase))
-                    return true;
+                return true;
+            }
+
+            // 2. Verificar por prefijo de IP (fallback para Ethernet)
+            if (!string.IsNullOrEmpty(localIp) && localIp.StartsWith(net))
+                return true;
+
+            // 3. Verificar por nombre de adaptador
+            foreach (var ni in NetworkInterface.GetAllNetworkInterfaces())
+            {
+                if (ni.OperationalStatus == OperationalStatus.Up)
+                {
+                    if (ni.Name.Contains(net, StringComparison.OrdinalIgnoreCase) ||
+                        ni.Description.Contains(net, StringComparison.OrdinalIgnoreCase))
+                        return true;
+                }
             }
         }
 
@@ -93,7 +103,7 @@ public class NetworkMonitorService : INetworkMonitorService
         try
         {
             var interfaces = NetworkInterface.GetAllNetworkInterfaces()
-                .Where(ni => ni.OperationalStatus == OperationalStatus.Up && 
+                .Where(ni => ni.OperationalStatus == OperationalStatus.Up &&
                              ni.NetworkInterfaceType != NetworkInterfaceType.Loopback &&
                              !ni.Description.Contains("Virtual", StringComparison.OrdinalIgnoreCase));
 
@@ -153,7 +163,7 @@ public class NetworkMonitorService : INetworkMonitorService
                     return "WiFi";
                 if (active.NetworkInterfaceType == NetworkInterfaceType.Ethernet || active.Description.Contains("Ethernet", StringComparison.OrdinalIgnoreCase))
                     return "Ethernet";
-                
+
                 return active.NetworkInterfaceType.ToString();
             }
         }
