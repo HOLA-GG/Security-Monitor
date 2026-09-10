@@ -276,28 +276,39 @@ namespace SecurityMonitor.Soldier.Config
                     Debug.WriteLine($"Error GPS nativo: {ex.Message}");
                 }
 
-                // Fallback a IP geolocation
+                // Fallback a IP geolocation multi-proveedor
                 if (!success)
                 {
-                    try
+                    var providers = new[]
                     {
-                        using var client = new System.Net.Http.HttpClient();
-                        client.DefaultRequestHeaders.UserAgent.ParseAdd("SecurityMonitor/1.0");
-                        var response = await client.GetStringAsync("https://ipwhois.app/json/");
-                        using var doc = JsonDocument.Parse(response);
-                        var root = doc.RootElement;
-                        if (root.TryGetProperty("success", out var successProp) && successProp.GetBoolean())
+                        "https://ipwhois.app/json/",
+                        "http://ip-api.com/json/",
+                        "https://ipapi.co/json/"
+                    };
+
+                    using var client = new System.Net.Http.HttpClient { Timeout = TimeSpan.FromSeconds(6) };
+                    client.DefaultRequestHeaders.UserAgent.ParseAdd("SecurityMonitor/1.0");
+
+                    foreach (var url in providers)
+                    {
+                        try
                         {
-                            var latStr = root.GetProperty("latitude").GetString();
-                            var lonStr = root.GetProperty("longitude").GetString();
-                            double.TryParse(latStr, System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out lat);
-                            double.TryParse(lonStr, System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out lon);
-                            success = (lat != 0 || lon != 0);
+                            var jsonResponse = await client.GetStringAsync(url);
+                            using var doc = JsonDocument.Parse(jsonResponse);
+                            var root = doc.RootElement;
+
+                            if (TryParseJsonLatLon(root, out double parsedLat, out double parsedLon))
+                            {
+                                lat = parsedLat;
+                                lon = parsedLon;
+                                success = true;
+                                break;
+                            }
                         }
-                    }
-                    catch (Exception ex)
-                    {
-                        Debug.WriteLine($"Error IP: {ex.Message}");
+                        catch (Exception ex)
+                        {
+                            Debug.WriteLine($"Error IP ({url}): {ex.Message}");
+                        }
                     }
                 }
 
@@ -322,6 +333,42 @@ namespace SecurityMonitor.Soldier.Config
             {
                 this.Cursor = System.Windows.Input.Cursors.Arrow;
             }
+        }
+
+        private static bool TryParseJsonLatLon(JsonElement root, out double lat, out double lon)
+        {
+            lat = 0;
+            lon = 0;
+            bool foundLat = false;
+            bool foundLon = false;
+
+            if (root.TryGetProperty("lat", out var latProp) || root.TryGetProperty("latitude", out latProp))
+            {
+                if (latProp.ValueKind == JsonValueKind.Number)
+                {
+                    lat = latProp.GetDouble();
+                    foundLat = true;
+                }
+                else if (latProp.ValueKind == JsonValueKind.String)
+                {
+                    foundLat = double.TryParse(latProp.GetString(), System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out lat);
+                }
+            }
+
+            if (root.TryGetProperty("lon", out var lonProp) || root.TryGetProperty("longitude", out lonProp))
+            {
+                if (lonProp.ValueKind == JsonValueKind.Number)
+                {
+                    lon = lonProp.GetDouble();
+                    foundLon = true;
+                }
+                else if (lonProp.ValueKind == JsonValueKind.String)
+                {
+                    foundLon = double.TryParse(lonProp.GetString(), System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out lon);
+                }
+            }
+
+            return foundLat && foundLon && (lat != 0 || lon != 0);
         }
 
         private void RestartService()

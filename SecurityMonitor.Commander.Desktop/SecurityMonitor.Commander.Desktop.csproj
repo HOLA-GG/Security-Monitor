@@ -27,6 +27,7 @@
   <ItemGroup>
     <ProjectReference Include="..\SecurityMonitor.Shared\SecurityMonitor.Shared.csproj" />
     <Resource Include="Assets\security_monitor_logo.png" />
+    <Resource Include="Assets\icon.ico" />
   </ItemGroup>
 
 </Project>

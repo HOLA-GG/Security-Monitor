@@ -4,8 +4,8 @@
   <trustInfo xmlns="urn:schemas-microsoft-com:asm.v2">
     <security>
       <requestedPrivileges xmlns="urn:schemas-microsoft-com:asm.v3">
-        <!-- Solicitar elevación de administrador automáticamente (muestra UAC) -->
-        <requestedExecutionLevel level="requireAdministrator" uiAccess="false" />
+        <!-- Ejecutar como usuario normal (WebView2 NO soporta procesos elevados) -->
+        <requestedExecutionLevel level="asInvoker" uiAccess="false" />
       </requestedPrivileges>
     </security>
   </trustInfo>

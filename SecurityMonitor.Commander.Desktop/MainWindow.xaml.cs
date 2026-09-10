@@ -36,8 +36,9 @@ namespace SecurityMonitor.Commander.Desktop
                 await _serverHost.StartAsync();
 
                 string userDataFolder = System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "SecurityMonitorCommander");
-                var env = await Microsoft.Web.WebView2.Core.CoreWebView2Environment.CreateAsync(null, userDataFolder);
+                System.IO.Directory.CreateDirectory(userDataFolder);
 
+                var env = await Microsoft.Web.WebView2.Core.CoreWebView2Environment.CreateAsync(null, userDataFolder);
                 await webView.EnsureCoreWebView2Async(env);
                 webView.Source = new Uri("http://localhost:5000");
 

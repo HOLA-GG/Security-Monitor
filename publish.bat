@@ -1,4 +1,4 @@
-﻿@echo off
+@echo off
 setlocal
 
 echo ============================================================
@@ -29,7 +29,7 @@ echo [1/4] Publicando Soldier Service (Agente Windows)...
 dotnet publish SecurityMonitor.Soldier\SecurityMonitor.Soldier.csproj ^
   -c Release ^
   -r win-x64 ^
-  --self-contained false ^
+  --self-contained true ^
   -p:PublishSingleFile=true ^
   -p:PublishTrimmed=false ^
   -o "Publish\SoldierService"
@@ -40,7 +40,7 @@ echo [2/4] Publicando Soldier Config Tool...
 dotnet publish SecurityMonitor.Soldier.Config\SecurityMonitor.Soldier.Config.csproj ^
   -c Release ^
   -r win-x64 ^
-  --self-contained false ^
+  --self-contained true ^
   -p:PublishSingleFile=false ^
   -o "Publish\SoldierConfig"
 if %errorlevel% neq 0 goto :error
@@ -50,7 +50,7 @@ echo [3/4] Publicando Commander Desktop (WPF)...
 dotnet publish SecurityMonitor.Commander.Desktop\SecurityMonitor.Commander.Desktop.csproj ^
   -c Release ^
   -r win-x64 ^
-  --self-contained false ^
+  --self-contained true ^
   -p:PublishSingleFile=false ^
   -o "Publish\Commander"
 if %errorlevel% neq 0 goto :error
@@ -60,7 +60,7 @@ echo [4/4] Publicando Commander Web para IIS (ASP.NET Core)...
 dotnet publish SecurityMonitor.Commander\SecurityMonitor.Commander.csproj ^
   -c Release ^
   -r win-x64 ^
-  --self-contained false ^
+  --self-contained true ^
   -p:PublishReadyToRun=true ^
   -p:PublishSingleFile=false ^
   -p:PublishTrimmed=false ^
@@ -83,7 +83,7 @@ echo  4. Asegurarse de que ASP.NET Core Module V2 este instalado
 echo  5. El sitio escuchara en el puerto configurado en appsettings.json
 echo     (por defecto puerto 5001)
 echo.
-pause
+timeout /t 2 >nul
 exit /b 0
 
 :error

@@ -8,14 +8,18 @@ OutputBaseFilename=SecurityMonitorInstaller
 Compression=lzma
 SolidCompression=yes
 PrivilegesRequired=admin
+SetupIconFile=icon.ico
+UninstallDisplayIcon={app}\Commander\SecurityMonitor.Commander.Desktop.exe
 
 [Types]
-Name: "commander"; Description: "Comandante (Servidor que recibe los pulsos)"
-Name: "soldier"; Description: "Soldado (Agente que envía los pulsos)"
+Name: "full"; Description: "Instalación Completa (Comandante + Soldado)"
+Name: "commander"; Description: "Solo Comandante (Servidor / Dashboard)"
+Name: "soldier"; Description: "Solo Soldado (Agente de Monitoreo)"
+Name: "custom"; Description: "Personalizada"; Flags: iscustom
 
 [Components]
-Name: "soldier"; Description: "Agente Soldado (Requerido)"; Types: soldier commander; Flags: fixed
-Name: "commander"; Description: "Servidor Comandante Local (Opcional - Uso en LAN)"; Types: commander
+Name: "commander"; Description: "Servidor Comandante Local (Dashboard)"; Types: commander full
+Name: "soldier"; Description: "Agente Soldado (Servicio de Monitoreo y Bandeja)"; Types: soldier full
 
 [Files]
 ; Archivos del Comandante (App Desktop)
@@ -29,11 +33,12 @@ Source: "Publish\SoldierService\appsettings.json"; DestDir: "{app}\Soldier"; Com
 Source: "Publish\SoldierConfig\*"; DestDir: "{app}\Soldier"; Components: soldier; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [Icons]
-Name: "{commondesktop}\Security Monitor Commander"; Filename: "{app}\Commander\SecurityMonitor.Commander.Desktop.exe"; Components: commander; IconFilename: "{app}\Commander\SecurityMonitor.Commander.Desktop.exe"
-Name: "{group}\Security Monitor Commander"; Filename: "{app}\Commander\SecurityMonitor.Commander.Desktop.exe"; Components: commander; IconFilename: "{app}\Commander\SecurityMonitor.Commander.Desktop.exe"
-Name: "{userstartup}\Security Monitor Commander"; Filename: "{app}\Commander\SecurityMonitor.Commander.Desktop.exe"; Components: commander; IconFilename: "{app}\Commander\SecurityMonitor.Commander.Desktop.exe"
-Name: "{group}\Configurar Soldado"; Filename: "{app}\Soldier\SecurityMonitor.Soldier.Config.exe"; Components: soldier; IconFilename: "{app}\Soldier\SecurityMonitor.Soldier.Config.exe"
-Name: "{userstartup}\Security Monitor Soldado"; Filename: "{app}\Soldier\SecurityMonitor.Soldier.Config.exe"; Components: soldier; IconFilename: "{app}\Soldier\SecurityMonitor.Soldier.Config.exe"
+Name: "{commondesktop}\Security Monitor Commander"; Filename: "{app}\Commander\SecurityMonitor.Commander.Desktop.exe"; Components: commander; IconFilename: "{app}\Commander\SecurityMonitor.Commander.Desktop.exe"; IconIndex: 0
+Name: "{group}\Security Monitor Commander"; Filename: "{app}\Commander\SecurityMonitor.Commander.Desktop.exe"; Components: commander; IconFilename: "{app}\Commander\SecurityMonitor.Commander.Desktop.exe"; IconIndex: 0
+Name: "{userstartup}\Security Monitor Commander"; Filename: "{app}\Commander\SecurityMonitor.Commander.Desktop.exe"; Components: commander; IconFilename: "{app}\Commander\SecurityMonitor.Commander.Desktop.exe"; IconIndex: 0
+Name: "{commondesktop}\Configurar Soldado"; Filename: "{app}\Soldier\SecurityMonitor.Soldier.Config.exe"; Components: soldier; IconFilename: "{app}\Soldier\SecurityMonitor.Soldier.Config.exe"; IconIndex: 0
+Name: "{group}\Configurar Soldado"; Filename: "{app}\Soldier\SecurityMonitor.Soldier.Config.exe"; Components: soldier; IconFilename: "{app}\Soldier\SecurityMonitor.Soldier.Config.exe"; IconIndex: 0
+Name: "{userstartup}\Security Monitor Soldado"; Filename: "{app}\Soldier\SecurityMonitor.Soldier.Config.exe"; Components: soldier; IconFilename: "{app}\Soldier\SecurityMonitor.Soldier.Config.exe"; IconIndex: 0
 
 [Run]
 ; Firewall Comandante
@@ -50,8 +55,8 @@ Filename: "sc.exe"; Parameters: "failure SecurityMonitorSoldier reset= 86400 act
 Filename: "sc.exe"; Parameters: "start SecurityMonitorSoldier"; Components: soldier; Flags: runhidden
 
 ; Lanzar al finalizar instalación
-Filename: "{app}\Commander\SecurityMonitor.Commander.Desktop.exe"; Description: "Ejecutar Comandante ahora"; Flags: nowait postinstall skipifsilent; Components: commander
-Filename: "{app}\Soldier\SecurityMonitor.Soldier.Config.exe"; Description: "Ejecutar Bandeja del Soldado ahora"; Flags: nowait postinstall skipifsilent; Components: soldier
+Filename: "{app}\Commander\SecurityMonitor.Commander.Desktop.exe"; Description: "Ejecutar Comandante ahora"; Flags: nowait postinstall skipifsilent runascurrentuser; Components: commander
+Filename: "{app}\Soldier\SecurityMonitor.Soldier.Config.exe"; Description: "Ejecutar Bandeja del Soldado ahora"; Flags: nowait postinstall skipifsilent runascurrentuser; Components: soldier
 
 
 [UninstallRun]
@@ -105,8 +110,8 @@ end;
 
 function ShouldSkipPage(PageID: Integer): Boolean;
 begin
-  { Mostrar la página si se instala el soldado O el comandante }
-  if (PageID = ConfigPage.ID) and not (IsComponentSelected('soldier') or IsComponentSelected('commander')) then
+  { Mostrar la página de configuración de red únicamente si se instala el soldado }
+  if (PageID = ConfigPage.ID) and not IsComponentSelected('soldier') then
     Result := True
   else
     Result := False;

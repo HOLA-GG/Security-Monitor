@@ -25,34 +25,35 @@ public class GeoLocationService : IGeoLocationService
         {
             try
             {
-                using var client = new System.Net.Http.HttpClient();
+                using var client = new System.Net.Http.HttpClient { Timeout = TimeSpan.FromSeconds(6) };
                 client.DefaultRequestHeaders.UserAgent.ParseAdd("SecurityMonitor/1.0");
 
-                var retryPolicy = Policy
-                    .Handle<HttpRequestException>()
-                    .OrResult<HttpResponseMessage>(r => !r.IsSuccessStatusCode)
-                    .WaitAndRetryAsync(3, retryAttempt => TimeSpan.FromSeconds(Math.Pow(2, retryAttempt)),
-                        (outcome, timespan, retryCount, context) =>
-                        {
-                            _logger.LogWarning("IP Geo-Location lookup HTTP call failed. Status: {StatusCode}. Retrying in {Delay}s (Attempt {Count}/3)",
-                                outcome.Result?.StatusCode, timespan.TotalSeconds, retryCount);
-                        });
-
-                var response = await retryPolicy.ExecuteAsync(async () =>
+                var providers = new[]
                 {
-                    return await client.GetAsync("https://ipwhois.app/json/");
-                });
+                    "https://ipwhois.app/json/",
+                    "http://ip-api.com/json/",
+                    "https://ipapi.co/json/"
+                };
 
-                if (response.IsSuccessStatusCode)
+                foreach (var url in providers)
                 {
-                    var content = await response.Content.ReadAsStringAsync();
-                    using var doc = System.Text.Json.JsonDocument.Parse(content);
-                    var root = doc.RootElement;
-                    if (root.GetProperty("success").GetBoolean())
+                    try
                     {
-                        double lat = root.GetProperty("lat").GetDouble();
-                        double lon = root.GetProperty("lon").GetDouble();
-                        return (lat, lon);
+                        var response = await client.GetAsync(url);
+                        if (response.IsSuccessStatusCode)
+                        {
+                            var content = await response.Content.ReadAsStringAsync();
+                            using var doc = System.Text.Json.JsonDocument.Parse(content);
+                            if (TryParseLatLon(doc.RootElement, out double lat, out double lon))
+                            {
+                                _logger.LogInformation("Location resolved via IP ({Url}): {Lat}, {Lon}", url, lat, lon);
+                                return (lat, lon);
+                            }
+                        }
+                    }
+                    catch (Exception ex)
+                    {
+                        _logger.LogWarning(ex, "Failed to resolve IP location via provider: {Url}", url);
                     }
                 }
             }
@@ -63,6 +64,42 @@ public class GeoLocationService : IGeoLocationService
 
             return (0, 0);
         }
+    }
+
+    private static bool TryParseLatLon(System.Text.Json.JsonElement root, out double lat, out double lon)
+    {
+        lat = 0;
+        lon = 0;
+        bool foundLat = false;
+        bool foundLon = false;
+
+        if (root.TryGetProperty("lat", out var latProp) || root.TryGetProperty("latitude", out latProp))
+        {
+            if (latProp.ValueKind == System.Text.Json.JsonValueKind.Number)
+            {
+                lat = latProp.GetDouble();
+                foundLat = true;
+            }
+            else if (latProp.ValueKind == System.Text.Json.JsonValueKind.String)
+            {
+                foundLat = double.TryParse(latProp.GetString(), System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out lat);
+            }
+        }
+
+        if (root.TryGetProperty("lon", out var lonProp) || root.TryGetProperty("longitude", out lonProp))
+        {
+            if (lonProp.ValueKind == System.Text.Json.JsonValueKind.Number)
+            {
+                lon = lonProp.GetDouble();
+                foundLon = true;
+            }
+            else if (lonProp.ValueKind == System.Text.Json.JsonValueKind.String)
+            {
+                foundLon = double.TryParse(lonProp.GetString(), System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out lon);
+            }
+        }
+
+        return foundLat && foundLon && (lat != 0 || lon != 0);
     }
 
     public bool IsOutsideGeofence(double currentLat, double currentLon, double originLat, double originLon, double allowedRadiusMeters, bool isOnAuthorizedNetwork)
